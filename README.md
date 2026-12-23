@@ -1,7 +1,20 @@
 # Battery Saver Shaon — Android APK (Samsung Galaxy S24 Ultra-র জন্য)
 
 চরম ব্যাটারি সেভার অ্যাপ। Play Store-এর বাইরে থেকে সরাসরি APK ইনস্টল (sideload) করার জন্য তৈরি।
-প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.9 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.10 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+
+## v1.10-এ নতুন — Home স্ক্রিনেই Version ও Update বোতাম
+
+আগে version আর **Check for updates** শুধু Settings ট্যাবের ভিতরে ছিল। এখন
+**Home ট্যাবের একদম উপরে** অ্যাপের নামের নিচেই **Version 1.10** চিপ আর পাশে
+বড় **Check for updates** বোতাম থাকবে। নতুন version পাওয়া গেলে Home-এর
+শুরুতেই **"Update available: vX.Y"** ব্যানার আসবে **Update now** বোতামসহ
+(চাইলে Dismiss করা যাবে)। Settings-এর Updates অংশও আগের মতোই আছে।
+
+English summary: v1.10 puts the version chip ("Version 1.10") and a
+"Check for updates" button at the top of the Home tab, plus a prominent
+dismissible "Update available" banner with "Update now" when a newer
+GitHub release is found. Settings > Updates is unchanged.
 
 ## v1.9-এ নতুন — Guided Setup (পারমিশন ঠিকমতো চাওয়া)
 
