@@ -1,0 +1,1213 @@
+package com.muse.batterysaver;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.app.admin.DevicePolicyManager;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Main screen (English): premium AMOLED-dark design with bottom navigation.
+ * Tabs: Home (battery, status, Start/Stop, Tour, General), Modes (1-6),
+ * Apps (picker + presets), Settings (permissions, internet choice,
+ * Device Owner, GitHub updates, About). No single long scrolling page;
+ * only the app list itself scrolls.
+ */
+public class MainActivity extends Activity {
+    // Palette: true black for AMOLED, deep green accent.
+    static final int BG = Color.BLACK;
+    static final int CARD = Color.rgb(16, 22, 18);
+    static final int CARD_SELECTED = Color.rgb(18, 46, 30);
+    static final int STROKE = Color.rgb(38, 56, 44);
+    static final int ACCENT = Color.rgb(52, 211, 130);
+    static final int TEXT = Color.rgb(240, 248, 242);
+    static final int SUB = Color.rgb(168, 190, 175);
+    static final int WARN = Color.rgb(238, 205, 150);
+    static final int DANGER = Color.rgb(248, 150, 140);
+    static final int FIELD = Color.rgb(8, 12, 9);
+
+    private static final int TAB_HOME = 0;
+    private static final int TAB_MODES = 1;
+    private static final int TAB_APPS = 2;
+    private static final int TAB_SETTINGS = 3;
+
+    private final View[] tabViews = new View[4];
+    private final Button[] navButtons = new Button[4];
+    private int currentTab = TAB_HOME;
+
+    private TextView statusView;
+    private TextView batteryView;
+    private TextView homeModeView;
+    private TextView homeAppsView;
+    private Button startStopButton;
+    private LinearLayout appListLayout;
+    private TextView countView;
+    private TextView permissionStatusView;
+    private Button installPendingButton;
+    private EditText repoField;
+    private Button internetOnButton;
+    private Button internetOffButton;
+    private boolean applyingPreset = false;
+    private final List<LinearLayout> modeCards = new ArrayList<LinearLayout>();
+    private final List<TextView> modeDots = new ArrayList<TextView>();
+
+    private static final class AppEntry {
+        String pkg; String label; Drawable icon; CheckBox check; LinearLayout row;
+    }
+    private final List<AppEntry> appEntries = new ArrayList<AppEntry>();
+    private final Set<String> whitelist = new HashSet<String>();
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(CARD, STROKE, 20));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, dp(8), 0, dp(8));
+        c.setLayoutParams(p);
+        parent.addView(c);
+        return c;
+    }
+
+    private TextView text(LinearLayout parent, String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLineSpacing(0, 1.15f);
+        t.setPadding(0, dp(3), 0, dp(3));
+        parent.addView(t);
+        return t;
+    }
+
+    private Button pill(LinearLayout parent, String s, int fill, int fg) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextSize(16);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setBackground(rounded(fill, fill == CARD ? STROKE : 0, 999));
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, dp(5), 0, dp(5));
+        b.setLayoutParams(p);
+        parent.addView(b);
+        return b;
+    }
+
+    private void section(LinearLayout parent, String title) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(19);
+        t.setTextColor(ACCENT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(4), dp(18), dp(4), dp(2));
+        parent.addView(t);
+    }
+
+    private ScrollView scrollPage(LinearLayout[] outRoot) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.setFillViewport(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(22), dp(18), dp(28));
+        scroll.addView(root);
+        outRoot[0] = root;
+        return scroll;
+    }
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        whitelist.addAll(Prefs.whitelist(this));
+        buildUi();
+        checkStaleState();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
+        }
+        // Silent update check (throttled to once per 6h, online only).
+        Updater.maybeAutoCheck(this);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateStatus();
+        updateBattery();
+        refreshModeCards();
+        refreshPermissionStatus();
+        refreshInternetButtons();
+        refreshPendingUpdateButton();
+    }
+
+    /** If a mode was left active but the service died (crash/kill), restore
+     *  original settings immediately so the user is never stuck. */
+    private void checkStaleState() {
+        if (Prefs.mode(this) != Prefs.MODE_OFF && !Prefs.isServiceRunning(this)) {
+            SaverService.unsuspendAll(this);
+            SettingsRestorer.restore(this);
+            Prefs.setMode(this, Prefs.MODE_OFF);
+            Toast.makeText(this,
+                    "Previous saver mode was found stopped; all settings have been restored.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void updateBattery() {
+        if (batteryView == null) return;
+        int pct = -1;
+        try {
+            Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i != null) {
+                int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (level >= 0 && scale > 0) pct = (int) (level * 100f / scale);
+            }
+        } catch (Exception ignored) {}
+        batteryView.setText(pct >= 0 ? pct + "%" : "-%");
+    }
+
+    private void updateStatus() {
+        int mode = Prefs.mode(this);
+        boolean running = Prefs.isServiceRunning(this);
+        if (statusView != null) {
+            String extra = "";
+            if (mode == Prefs.MODE_GENERAL) {
+                extra = " - only the app you use runs; internet & calls on";
+            } else if (mode == Prefs.MODE_CUSTOM) {
+                extra = (Prefs.presetName(this).length() > 0
+                        ? " [" + Prefs.presetName(this) + "]" : "")
+                        + (Prefs.internetOn(this) ? " - internet on" : " - internet kept off");
+            }
+            statusView.setText(mode == Prefs.MODE_OFF
+                    ? "Saver mode is off"
+                    : Prefs.modeName(mode) + extra + (running ? " - running" : " (service not running)"));
+        }
+        if (homeModeView != null) {
+            homeModeView.setText("Selected: " + Prefs.modeName(Prefs.selectedMode(this)));
+        }
+        if (homeAppsView != null) {
+            homeAppsView.setText("Allowed apps: " + whitelist.size()
+                    + (Prefs.presetName(this).length() > 0
+                            ? "  -  Preset: " + Prefs.presetName(this) : ""));
+        }
+        if (startStopButton != null) {
+            boolean on = mode != Prefs.MODE_OFF;
+            startStopButton.setText(on ? "Stop saver mode" : "Start saver mode");
+            startStopButton.setBackground(rounded(on ? Color.rgb(52, 24, 24) : ACCENT,
+                    on ? Color.rgb(120, 60, 55) : 0, 999));
+            startStopButton.setTextColor(on ? DANGER : Color.BLACK);
+        }
+    }
+
+    private String modeGlyph(int mode) {
+        switch (mode) {
+            case Prefs.MODE_JUST_ON: return "\u23FB";
+            case Prefs.MODE_CALLS_IN: return "\u260E";
+            case Prefs.MODE_CALLS_IN_OUT: return "\u21C4";
+            case Prefs.MODE_INTERNET_WHITELIST: return "\u25CE";
+            case Prefs.MODE_CUSTOM: return "\u2726";
+            case Prefs.MODE_GENERAL: return "\u25D0";
+            default: return "\u25CF";
+        }
+    }
+
+    private void refreshModeCards() {
+        int selected = Prefs.selectedMode(this);
+        for (int i = 0; i < modeCards.size(); i++) {
+            int mode = i + 1;
+            boolean sel = mode == selected;
+            modeCards.get(i).setBackground(rounded(sel ? CARD_SELECTED : CARD,
+                    sel ? ACCENT : STROKE, 20));
+            modeDots.get(i).setText(sel ? "\u25CF" : "\u25CB");
+            modeDots.get(i).setTextColor(sel ? ACCENT : SUB);
+        }
+        updateStatus();
+    }
+
+    // ------------------------------------------------------------------ UI
+    private void buildUi() {
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG);
+
+        FrameLayout content = new FrameLayout(this);
+        content.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        shell.addView(content);
+
+        tabViews[TAB_HOME] = buildHomeTab();
+        tabViews[TAB_MODES] = buildModesTab();
+        tabViews[TAB_APPS] = buildAppsTab();
+        tabViews[TAB_SETTINGS] = buildSettingsTab();
+        for (View v : tabViews) content.addView(v);
+
+        // Bottom navigation bar
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(Color.rgb(10, 15, 12));
+        nav.setPadding(dp(10), dp(8), dp(10), dp(10));
+        shell.addView(nav);
+        String[] labels = {"\u2302\nHome", "\u25CE\nModes", "\u2630\nApps", "\u2699\nSettings"};
+        for (int i = 0; i < 4; i++) {
+            final int tab = i;
+            Button b = new Button(this);
+            b.setText(labels[i]);
+            b.setTextSize(13);
+            b.setAllCaps(false);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(4), dp(8), dp(4), dp(8));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            p.setMargins(dp(4), 0, dp(4), 0);
+            b.setLayoutParams(p);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTab(tab); }
+            });
+            navButtons[i] = b;
+            nav.addView(b);
+        }
+
+        setContentView(shell);
+        showTab(TAB_HOME);
+        updateStatus();
+        updateBattery();
+    }
+
+    private void showTab(int tab) {
+        currentTab = tab;
+        for (int i = 0; i < tabViews.length; i++) {
+            tabViews[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+            boolean sel = i == tab;
+            navButtons[i].setBackground(rounded(sel ? CARD_SELECTED : Color.TRANSPARENT,
+                    sel ? ACCENT : 0, 16));
+            navButtons[i].setTextColor(sel ? ACCENT : SUB);
+            navButtons[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        if (tab == TAB_HOME) { updateBattery(); updateStatus(); }
+        if (tab == TAB_SETTINGS) {
+            refreshPermissionStatus();
+            refreshInternetButtons();
+            refreshPendingUpdateButton();
+        }
+    }
+
+    private View buildHomeTab() {
+        LinearLayout[] holder = new LinearLayout[1];
+        ScrollView page = scrollPage(holder);
+        LinearLayout root = holder[0];
+
+        LinearLayout hero = card(root);
+        text(hero, "Battery Saver Shaon", 29, TEXT, true);
+        text(hero, "Extreme battery saver for Samsung Galaxy S24 Ultra and other Android phones",
+                14, SUB, false);
+        LinearLayout heroRow = new LinearLayout(this);
+        heroRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroRow.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(heroRow);
+        batteryView = new TextView(this);
+        batteryView.setTextSize(54);
+        batteryView.setTextColor(ACCENT);
+        batteryView.setTypeface(Typeface.DEFAULT_BOLD);
+        heroRow.addView(batteryView);
+        LinearLayout heroSide = new LinearLayout(this);
+        heroSide.setOrientation(LinearLayout.VERTICAL);
+        heroSide.setPadding(dp(16), 0, 0, 0);
+        heroRow.addView(heroSide);
+        text(heroSide, "Battery now", 13, SUB, false);
+        statusView = text(heroSide, "", 15, TEXT, true);
+        homeModeView = text(hero, "", 15, SUB, false);
+        homeAppsView = text(hero, "", 15, SUB, false);
+
+        startStopButton = pill(root, "Start saver mode", ACCENT, Color.BLACK);
+        startStopButton.setTextSize(18);
+        startStopButton.setTypeface(Typeface.DEFAULT_BOLD);
+        startStopButton.setPadding(dp(16), dp(18), dp(16), dp(18));
+        startStopButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (Prefs.mode(MainActivity.this) != Prefs.MODE_OFF) {
+                    SaverService.stop(MainActivity.this);
+                    Toast.makeText(MainActivity.this,
+                            "Saver mode stopped; settings restored.", Toast.LENGTH_LONG).show();
+                    updateStatus();
+                } else {
+                    startMode();
+                }
+            }
+        });
+
+        // Tour quick-start (2 taps: this, then internet choice)
+        LinearLayout tourCard = card(root);
+        tourCard.setBackground(rounded(CARD_SELECTED, ACCENT, 20));
+        text(tourCard, "Going on a tour?", 14, ACCENT, true);
+        text(tourCard, "Tour mode - Camera only", 20, TEXT, true);
+        text(tourCard, "Only the Camera runs; every other app is blocked and limited. "
+                + "The camera needs no internet, so keeping the internet off saves the most. "
+                + "Viewing photos from the camera still works; you can also tick Gallery in the Apps tab.",
+                15, SUB, false);
+        Button tour = pill(tourCard, "Start Tour mode - Camera only", ACCENT, Color.BLACK);
+        tour.setTextSize(17);
+        tour.setTypeface(Typeface.DEFAULT_BOLD);
+        tour.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!isInstalled(Prefs.PKG_SAMSUNG_CAMERA)) {
+                    Toast.makeText(MainActivity.this,
+                            "Samsung Camera was not found on this phone; tick your camera app in the Apps tab.",
+                            Toast.LENGTH_LONG).show();
+                    applyPreset("Custom choice");
+                    showTab(TAB_APPS);
+                    return;
+                }
+                applyPreset("Tour - Camera only", Prefs.PKG_SAMSUNG_CAMERA);
+                askInternetThenStart(Prefs.MODE_CUSTOM);
+            }
+        });
+
+        // General Mode quick-start: normal use, one app at a time
+        LinearLayout generalCard = card(root);
+        text(generalCard, "Everyday use", 14, ACCENT, true);
+        text(generalCard, "General Mode - One app at a time", 20, TEXT, true);
+        text(generalCard, "Only the app you are using runs. When you leave an app, it is "
+                + "closed. Internet and calls stay on, and there is no black saver screen - "
+                + "use the phone normally. Warning: music, navigation and downloads in the "
+                + "background will stop when you switch apps. Needs Usage access.",
+                15, SUB, false);
+        Button general = pill(generalCard, "Start General Mode", ACCENT, Color.BLACK);
+        general.setTextSize(17);
+        general.setTypeface(Typeface.DEFAULT_BOLD);
+        general.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setSelectedMode(MainActivity.this, Prefs.MODE_GENERAL);
+                refreshModeCards();
+                startMode();
+            }
+        });
+
+        LinearLayout note = card(root);
+        text(note, "Honest note", 15, WARN, true);
+        text(note, "A normal APK cannot fully stop Android system processes, or switch Airplane "
+                + "mode / mobile data by itself. This app saves battery with a black screen, minimum "
+                + "brightness, Do Not Disturb, blocking non-allowed apps and limiting background "
+                + "processes - and never shows fake saving percentages. Settings, uninstall, launcher, "
+                + "keyboard, dialer and emergency calls are never blocked. In General Mode, "
+                + "closing background apps is best-effort: Android may restart some apps or "
+                + "services, and system apps are not closed, for stability.", 14, SUB, false);
+        return page;
+    }
+
+    private View buildModesTab() {
+        LinearLayout[] holder = new LinearLayout[1];
+        ScrollView page = scrollPage(holder);
+        LinearLayout root = holder[0];
+        text(root, "Choose a mode", 24, TEXT, true);
+        text(root, "Tap a mode to select it, then start it here or from Home. "
+                + "Custom and Mode 4 use your allowed apps from the Apps tab. "
+                + "General Mode needs no app selection - whichever app you open is the one that runs.",
+                14, SUB, false);
+        for (int m = 1; m <= 6; m++) {
+            final int mode = m;
+            LinearLayout c = card(root);
+            c.setClickable(true);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            c.addView(row);
+            TextView glyph = new TextView(this);
+            glyph.setText(modeGlyph(mode));
+            glyph.setTextSize(26);
+            glyph.setTextColor(ACCENT);
+            glyph.setPadding(0, 0, dp(14), 0);
+            row.addView(glyph);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(col);
+            text(col, Prefs.modeName(mode), 17, TEXT, true);
+            text(col, Prefs.modeDescription(mode), 14, SUB, false);
+            TextView dot = new TextView(this);
+            dot.setTextSize(22);
+            dot.setPadding(dp(10), 0, 0, 0);
+            row.addView(dot);
+            modeCards.add(c);
+            modeDots.add(dot);
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Prefs.setSelectedMode(MainActivity.this, mode);
+                    refreshModeCards();
+                }
+            });
+        }
+        Button start = pill(root, "Start selected mode", ACCENT, Color.BLACK);
+        start.setTextSize(17);
+        start.setTypeface(Typeface.DEFAULT_BOLD);
+        start.setPadding(dp(16), dp(16), dp(16), dp(16));
+        start.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(); }
+        });
+        return page;
+    }
+
+    private View buildAppsTab() {
+        // Header (presets/search/count) stays fixed; only the app list scrolls.
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(18), dp(22), dp(18), dp(12));
+
+        text(root, "Allowed apps", 24, TEXT, true);
+        text(root, "In Custom mode and Mode 4, only ticked apps can open and run in the "
+                + "background - for example only WhatsApp, not Facebook, or only the Camera "
+                + "on a tour. Calls, Settings, uninstall, keyboard and emergency calls are "
+                + "always allowed; no tick needed.", 14, SUB, false);
+
+        LinearLayout presetRow1 = new LinearLayout(this);
+        presetRow1.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(presetRow1);
+        LinearLayout presetRow2 = new LinearLayout(this);
+        presetRow2.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(presetRow2);
+        addPresetPill(presetRow1, "Tour - Camera only", "Tour - Camera only",
+                new String[]{Prefs.PKG_SAMSUNG_CAMERA});
+        addPresetPill(presetRow1, "WhatsApp only", "WhatsApp only",
+                new String[]{Prefs.PKG_WHATSAPP});
+        addPresetPill(presetRow2, "Calls + Camera", "Calls + Camera",
+                new String[]{Prefs.PKG_SAMSUNG_CAMERA});
+        Button custom = pill(presetRow2, "Custom choice", CARD, TEXT);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cp.setMargins(dp(4), dp(5), dp(4), dp(5));
+        custom.setLayoutParams(cp);
+        custom.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                applyPreset("Custom choice");
+                Toast.makeText(MainActivity.this,
+                        "Tick the apps you want below, then start the saver.",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+
+        EditText search = new EditText(this);
+        search.setHint("Search apps (e.g. Camera, WhatsApp)...");
+        search.setTextColor(TEXT);
+        search.setHintTextColor(SUB);
+        search.setTextSize(16);
+        search.setSingleLine(true);
+        search.setBackground(rounded(FIELD, STROKE, 999));
+        search.setPadding(dp(18), dp(14), dp(18), dp(14));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sp.setMargins(0, dp(10), 0, dp(4));
+        search.setLayoutParams(sp);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence cs, int a, int b, int cc) {}
+            @Override public void onTextChanged(CharSequence cs, int a, int b, int cc) {
+                filterAppList(cs == null ? "" : cs.toString());
+            }
+            @Override public void afterTextChanged(Editable e) {}
+        });
+        root.addView(search);
+        countView = text(root, "", 16, ACCENT, true);
+        updateCount();
+
+        ScrollView listScroll = new ScrollView(this);
+        listScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        appListLayout = new LinearLayout(this);
+        appListLayout.setOrientation(LinearLayout.VERTICAL);
+        appListLayout.setBackground(rounded(CARD, STROKE, 20));
+        appListLayout.setPadding(dp(10), dp(8), dp(10), dp(8));
+        text(appListLayout, "Loading apps...", 15, SUB, false);
+        listScroll.addView(appListLayout);
+        root.addView(listScroll);
+        loadAppList();
+        return root;
+    }
+
+    private void addPresetPill(LinearLayout row, String label, final String presetName,
+                               final String[] pkgs) {
+        Button b = pill(row, label, CARD, TEXT);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        p.setMargins(dp(4), dp(5), dp(4), dp(5));
+        b.setLayoutParams(p);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                applyPreset(presetName, pkgs);
+                Toast.makeText(MainActivity.this,
+                        presetName + " selected. Adjust the ticks if you like, then start the saver.",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private View buildSettingsTab() {
+        LinearLayout[] holder = new LinearLayout[1];
+        ScrollView page = scrollPage(holder);
+        LinearLayout root = holder[0];
+        text(root, "Settings", 24, TEXT, true);
+
+        // ---- Permissions ----
+        section(root, "Permissions");
+        LinearLayout perm = card(root);
+        text(perm, "No permission is mandatory. Anything you skip is simply left out; "
+                + "the app will not crash. Blocking other apps (the guard) and General Mode "
+                + "need Usage access; without it the saver still runs (black screen, silence, "
+                + "low brightness, background limits), it just cannot detect which app is in "
+                + "front, so it cannot bring you back or close background apps.",
+                14, SUB, false);
+        Button dnd = pill(perm, "Do Not Disturb access (silence except calls)", CARD, TEXT);
+        dnd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openSettings(new String[]{Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+            }
+        });
+        Button write = pill(perm, "Modify system settings (brightness / timeout)", CARD, TEXT);
+        write.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openSettingsUri(Settings.ACTION_MANAGE_WRITE_SETTINGS);
+            }
+        });
+        Button usage = pill(perm, "Usage access (guard + General Mode)", CARD, TEXT);
+        usage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(MainActivity.this,
+                        "Choose Battery Saver Shaon in the list and turn on Usage access. "
+                                + "Settings and uninstall are never blocked.",
+                        Toast.LENGTH_LONG).show();
+                openSettings(new String[]{Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+            }
+        });
+        Button battery = pill(perm, "Ignore battery optimisation (keep service alive)", CARD, TEXT);
+        battery.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                        Toast.makeText(MainActivity.this, "Already allowed.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                } catch (Exception ignored) {}
+                openSettingsUri(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            }
+        });
+        Button dev = pill(perm, "Developer options (background process limit)", CARD, TEXT);
+        dev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(MainActivity.this,
+                        "In Developer options set Background process limit to \"At most 1 process\". "
+                                + "Set it back to Standard limit for normal use.",
+                        Toast.LENGTH_LONG).show();
+                openSettings(new String[]{Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+            }
+        });
+        permissionStatusView = text(perm, "", 14, SUB, false);
+
+        // ---- Internet choice ----
+        section(root, "Internet in Custom mode");
+        LinearLayout net = card(root);
+        text(net, "Separate from which apps may run. Keeping the internet off saves much more "
+                + "(recommended for Tour / Camera only). A normal APK cannot switch mobile data, "
+                + "Wi-Fi or Airplane mode itself, so the saver screen guides you to the settings.",
+                14, SUB, false);
+        LinearLayout netRow = new LinearLayout(this);
+        netRow.setOrientation(LinearLayout.HORIZONTAL);
+        net.addView(netRow);
+        internetOnButton = pill(netRow, "Keep internet on", CARD, TEXT);
+        internetOffButton = pill(netRow, "Keep internet off", CARD, TEXT);
+        LinearLayout.LayoutParams np1 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        np1.setMargins(dp(4), dp(5), dp(4), dp(5));
+        internetOnButton.setLayoutParams(np1);
+        LinearLayout.LayoutParams np2 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        np2.setMargins(dp(4), dp(5), dp(4), dp(5));
+        internetOffButton.setLayoutParams(np2);
+        internetOnButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setInternetOn(MainActivity.this, true);
+                refreshInternetButtons();
+            }
+        });
+        internetOffButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setInternetOn(MainActivity.this, false);
+                refreshInternetButtons();
+            }
+        });
+
+        // ---- Samsung tips ----
+        section(root, "Samsung Galaxy S24 Ultra tips");
+        LinearLayout sam = card(root);
+        text(sam, "Your phone has strong built-in Power saving: Settings > Battery > Power saving. "
+                + "Options include Turn off Always On Display, Limit CPU speed to 70%, Decrease "
+                + "brightness and Turn off 5G. For the deepest saving use Limit apps and Home screen "
+                + "(Maximum power saving) together with Mode 1 or Tour mode. Also put unneeded apps "
+                + "in Settings > Battery > Background usage limits > Sleeping apps. Labels may vary "
+                + "slightly by One UI version.", 14, SUB, false);
+        Button samsungBattery = pill(sam, "Open Battery settings", CARD, TEXT);
+        samsungBattery.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openSettings(new String[]{"android.settings.BATTERY_SAVER_SETTINGS",
+                        Settings.ACTION_BATTERY_SAVER_SETTINGS, Settings.ACTION_SETTINGS});
+            }
+        });
+        Button airplane = pill(sam, "Open Airplane mode settings", CARD, TEXT);
+        airplane.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openSettings(new String[]{Settings.ACTION_AIRPLANE_MODE_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+            }
+        });
+
+        // ---- Updates (GitHub Releases) ----
+        section(root, "Updates");
+        LinearLayout upd = card(root);
+        text(upd, "Battery Saver Shaon", 17, TEXT, true);
+        text(upd, "Version " + Updater.currentVersion(this) + "  -  Publisher: Muse", 15, SUB, false);
+        text(upd, "Updates come from GitHub Releases (MRShaonY/battery-saver-shaon by default). "
+                + "You can change the public GitHub repository "
+                + "as owner/repo, save it, and the app will check for a newer release "
+                + "(automatically on open, at most once every 6 hours, and whenever you tap "
+                + "Check for updates). When a new version is found, tap Download & install in "
+                + "the dialog. The repository must be public; each release must attach "
+                + "BatterySaverShaon.apk with a tag like v1.6, signed with the same key.",
+                14, SUB, false);
+        repoField = new EditText(this);
+        repoField.setHint("owner/repo (e.g. MRShaonY/battery-saver-shaon)");
+        repoField.setText(Prefs.githubRepo(this));
+        repoField.setTextColor(TEXT);
+        repoField.setHintTextColor(SUB);
+        repoField.setTextSize(16);
+        repoField.setSingleLine(true);
+        repoField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        repoField.setBackground(rounded(FIELD, STROKE, 14));
+        repoField.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rp.setMargins(0, dp(8), 0, dp(4));
+        repoField.setLayoutParams(rp);
+        upd.addView(repoField);
+        Button saveRepo = pill(upd, "Save repository", CARD, TEXT);
+        saveRepo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String raw = repoField.getText() == null ? "" : repoField.getText().toString();
+                if (raw.trim().length() == 0) {
+                    Prefs.setGithubRepo(MainActivity.this, "");
+                    Toast.makeText(MainActivity.this,
+                            "Repository cleared. Set your GitHub repository (owner/repo) to enable updates.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String slug = Updater.normaliseSlug(raw);
+                if (slug == null) {
+                    Toast.makeText(MainActivity.this,
+                            "That does not look like owner/repo. Example: MRShaonY/battery-saver-shaon",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Prefs.setGithubRepo(MainActivity.this, slug);
+                repoField.setText(slug);
+                Toast.makeText(MainActivity.this, "Saved: " + slug, Toast.LENGTH_SHORT).show();
+            }
+        });
+        Button check = pill(upd, "Check for updates", ACCENT, Color.BLACK);
+        check.setTypeface(Typeface.DEFAULT_BOLD);
+        check.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // Save whatever is in the field first, so Check just works.
+                String raw = repoField.getText() == null ? "" : repoField.getText().toString();
+                String slug = Updater.normaliseSlug(raw);
+                if (slug != null) {
+                    Prefs.setGithubRepo(MainActivity.this, slug);
+                    repoField.setText(slug);
+                }
+                Updater.checkManually(MainActivity.this);
+            }
+        });
+        installPendingButton = pill(upd, "Install downloaded update", CARD_SELECTED, ACCENT);
+        installPendingButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                File f = Updater.pendingUpdateFile(MainActivity.this);
+                if (f != null) Updater.installDownloaded(MainActivity.this, f);
+                else Toast.makeText(MainActivity.this,
+                        "No downloaded update found. Tap Check for updates first.",
+                        Toast.LENGTH_LONG).show();
+                refreshPendingUpdateButton();
+            }
+        });
+
+        // ---- Device Owner (advanced, off by default) ----
+        section(root, "Advanced (optional): Device Owner");
+        LinearLayout adv = card(root);
+        text(adv, "Off by default. Only if this app is set up as Device Owner and you turn "
+                + "this on can other apps truly be suspended. Warning: Device Owner setup "
+                + "usually requires no accounts on the phone, a computer with ADB, and can be "
+                + "hard to remove. To avoid any risk of being unable to uninstall, do not enable "
+                + "this for normal use.", 14, WARN, false);
+        final CheckBox doCheck = new CheckBox(this);
+        doCheck.setText("Use Device Owner suspension (only if Device Owner)");
+        doCheck.setTextColor(TEXT);
+        doCheck.setTextSize(16);
+        doCheck.setChecked(Prefs.deviceOwnerSuspensionEnabled(this));
+        doCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
+                if (checked) {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Warning")
+                            .setMessage("This only works if the app is set up as Device Owner. "
+                                    + "Other apps will be suspended. Everything is unsuspended "
+                                    + "when you stop, but please enable it only if you understand the risk.")
+                            .setPositiveButton("I understand, enable", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    Prefs.setDeviceOwnerSuspensionEnabled(MainActivity.this, true);
+                                }
+                            })
+                            .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    doCheck.setChecked(false);
+                                }
+                            })
+                            .show();
+                } else {
+                    Prefs.setDeviceOwnerSuspensionEnabled(MainActivity.this, false);
+                    SaverService.unsuspendAll(MainActivity.this);
+                }
+            }
+        });
+        adv.addView(doCheck);
+        Button clearOwner = pill(adv, "Unsuspend all & remove Device Owner", CARD, TEXT);
+        clearOwner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { clearDeviceOwner(); }
+        });
+        text(adv, "ADB commands (experienced users only):\n"
+                + "adb shell dpm set-device-owner com.muse.batterysaver/.AdminReceiver\n"
+                + "Optional Airplane-mode toggle permission:\n"
+                + "adb shell pm grant com.muse.batterysaver android.permission.WRITE_SECURE_SETTINGS",
+                13, SUB, false);
+
+        // ---- About / uninstall ----
+        section(root, "About & uninstall");
+        LinearLayout about = card(root);
+        text(about, "Battery Saver Shaon " + Updater.currentVersion(this)
+                + "\nPublisher: Muse\nPackage: com.muse.batterysaver", 15, TEXT, false);
+        text(about, "To uninstall: Settings > Apps > Battery Saver Shaon > Uninstall. "
+                + "This app never blocks Settings or the uninstaller. If you granted Usage access "
+                + "or Do Not Disturb access, you can revoke them first in Settings > Apps > "
+                + "Special access. If anything ever goes wrong, restart the phone in Safe Mode "
+                + "(press and hold Power, then long-press Power off) and uninstall there. "
+                + "If Device Owner was enabled, tap \"Unsuspend all & remove Device Owner\" above first.",
+                14, SUB, false);
+        return page;
+    }
+
+    private void refreshPermissionStatus() {
+        if (permissionStatusView == null) return;
+        StringBuilder sb = new StringBuilder("Current permission status:\n");
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            sb.append("- Do Not Disturb access: ")
+              .append(nm != null && nm.isNotificationPolicyAccessGranted() ? "granted" : "not granted")
+              .append("\n");
+        } catch (Exception ignored) {}
+        sb.append("- Modify system settings: ")
+          .append(Settings.System.canWrite(this) ? "granted" : "not granted").append("\n");
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            sb.append("- Ignore battery optimisation: ")
+              .append(pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())
+                      ? "granted" : "not granted").append("\n");
+        } catch (Exception ignored) {}
+        sb.append("- Usage access (guard): ")
+          .append(Prefs.hasUsageAccess(this) ? "granted" : "not granted - guard will not work");
+        permissionStatusView.setText(sb.toString());
+    }
+
+    private void refreshInternetButtons() {
+        if (internetOnButton == null || internetOffButton == null) return;
+        boolean on = Prefs.internetOn(this);
+        internetOnButton.setBackground(rounded(on ? CARD_SELECTED : CARD, on ? ACCENT : STROKE, 999));
+        internetOnButton.setTextColor(on ? ACCENT : TEXT);
+        internetOffButton.setBackground(rounded(!on ? CARD_SELECTED : CARD, !on ? ACCENT : STROKE, 999));
+        internetOffButton.setTextColor(!on ? ACCENT : TEXT);
+    }
+
+    private void refreshPendingUpdateButton() {
+        if (installPendingButton == null) return;
+        installPendingButton.setVisibility(
+                Updater.pendingUpdateFile(this) != null ? View.VISIBLE : View.GONE);
+    }
+
+    // ------------------------------------------------------------ Start flow
+    private void startMode() {
+        final int mode = Prefs.selectedMode(this);
+        if (mode == Prefs.MODE_GENERAL) {
+            if (!Prefs.hasUsageAccess(this)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Usage access needed")
+                        .setMessage("General Mode needs Usage access to see which app you "
+                                + "are using, so it can close the others when they go to "
+                                + "the background. Without it, General Mode cannot detect "
+                                + "or close background apps and will do very little.\n\n"
+                                + "Settings, uninstall, calls and emergency calls are "
+                                + "never blocked either way.")
+                        .setPositiveButton("Grant Usage access",
+                                new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                Toast.makeText(MainActivity.this,
+                                        "Choose Battery Saver Shaon in the list and turn "
+                                                + "on Usage access, then start General Mode again.",
+                                        Toast.LENGTH_LONG).show();
+                                openSettings(new String[]{
+                                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                                        Settings.ACTION_SETTINGS});
+                            }
+                        })
+                        .setNegativeButton("Start anyway (limited)",
+                                new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                doStart(mode);
+                            }
+                        })
+                        .setNeutralButton("Cancel", null)
+                        .show();
+                return;
+            }
+            doStart(mode);
+            return;
+        }
+        if (mode == Prefs.MODE_CUSTOM) {
+            if (whitelist.isEmpty()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("No apps chosen")
+                        .setMessage("No app will be able to run (except calls, Settings and "
+                                + "emergency calls). Start anyway?")
+                        .setPositiveButton("Yes, start", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                askInternetThenStart(mode);
+                            }
+                        })
+                        .setNegativeButton("No, choose apps", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                showTab(TAB_APPS);
+                            }
+                        })
+                        .show();
+                return;
+            }
+            askInternetThenStart(mode);
+            return;
+        }
+        if (mode == Prefs.MODE_INTERNET_WHITELIST && whitelist.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("No apps chosen")
+                    .setMessage("In Mode 4 no app will be able to run in the background. Start anyway?")
+                    .setPositiveButton("Yes, start", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) { doStart(mode); }
+                    })
+                    .setNegativeButton("No, choose apps", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) { showTab(TAB_APPS); }
+                    })
+                    .show();
+            return;
+        }
+        doStart(mode);
+    }
+
+    /** Internet is a separate choice from app choice, with the honest limitation. */
+    private void askInternetThenStart(final int mode) {
+        new AlertDialog.Builder(this)
+                .setTitle("What about the internet?")
+                .setMessage("This is separate from which apps may run.\n\n"
+                        + "- Internet on: chosen apps (e.g. WhatsApp) work online.\n"
+                        + "- Internet off: much more battery saved - recommended for Tour / "
+                        + "Camera only, since the camera needs no internet.\n\n"
+                        + "Honest note: a normal APK cannot switch mobile data, Wi-Fi or Airplane "
+                        + "mode itself. If you keep the internet off, use the button on the saver "
+                        + "screen to turn off Mobile data and Wi-Fi in Settings (calls still come "
+                        + "through). Airplane mode saves the most, but then calls stop too.")
+                .setPositiveButton("Keep internet on", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Prefs.setInternetOn(MainActivity.this, true);
+                        doStart(mode);
+                    }
+                })
+                .setNegativeButton("Keep internet off", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Prefs.setInternetOn(MainActivity.this, false);
+                        doStart(mode);
+                        Toast.makeText(MainActivity.this,
+                                "Use the button on the saver screen to turn off Mobile data and Wi-Fi.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("Cancel", null)
+                .show();
+    }
+
+    private void doStart(int mode) {
+        if (mode == Prefs.MODE_INTERNET_WHITELIST) Prefs.setInternetOn(this, true);
+        if (mode == Prefs.MODE_GENERAL) {
+            // Normal use: internet and calls stay on, no black saver screen.
+            Prefs.setInternetOn(this, true);
+            Prefs.setSelectedMode(this, Prefs.MODE_GENERAL);
+            SaverService.start(this, mode);
+            Toast.makeText(this,
+                    "General Mode is on. Press Home and use any app - only that app will "
+                            + "run; leaving an app closes it. Stop it from the notification "
+                            + "or here.",
+                    Toast.LENGTH_LONG).show();
+            updateStatus();
+            refreshModeCards();
+            return;
+        }
+        Prefs.setWhitelist(this, whitelist);
+        SaverService.start(this, mode);
+        startActivity(new Intent(this, SaverActivity.class));
+        updateStatus();
+    }
+
+    // ------------------------------------------------------- Presets / picker
+    private boolean isInstalled(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /** Apply a preset: ticks exactly its installed apps (absent ones ignored),
+     *  selects Custom mode. With no packages, keeps current ticks (custom). */
+    private void applyPreset(String presetName, String... pkgs) {
+        applyingPreset = true;
+        try {
+            if (pkgs != null && pkgs.length > 0) {
+                whitelist.clear();
+                for (String pkg : pkgs) if (isInstalled(pkg)) whitelist.add(pkg);
+                for (AppEntry e : appEntries) {
+                    if (e.check != null) e.check.setChecked(whitelist.contains(e.pkg));
+                }
+                Prefs.setWhitelist(this, whitelist);
+            }
+            Prefs.setPresetName(this, presetName);
+            Prefs.setSelectedMode(this, Prefs.MODE_CUSTOM);
+            refreshModeCards();
+            updateCount();
+        } finally {
+            applyingPreset = false;
+        }
+    }
+
+    private void updateCount() {
+        if (countView != null) {
+            countView.setText("Allowed apps: " + whitelist.size()
+                    + (Prefs.presetName(this).length() > 0
+                            ? "  -  Preset: " + Prefs.presetName(this) : ""));
+        }
+        updateStatus();
+    }
+
+    private void filterAppList(String query) {
+        String q = query.trim().toLowerCase();
+        for (AppEntry e : appEntries) {
+            boolean show = q.length() == 0
+                    || e.label.toLowerCase().contains(q)
+                    || e.pkg.toLowerCase().contains(q);
+            if (e.row != null) e.row.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void loadAppList() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<AppEntry> apps = new ArrayList<AppEntry>();
+                try {
+                    PackageManager pm = getPackageManager();
+                    Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                    List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
+                    Set<String> seen = new HashSet<String>();
+                    Set<String> never = Prefs.neverBlockPackages(MainActivity.this);
+                    for (ResolveInfo ri : infos) {
+                        if (ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg.equals(getPackageName()) || seen.contains(pkg)) continue;
+                        // Settings/launcher/dialer etc. are always allowed; no tick needed.
+                        if (never.contains(pkg)) continue;
+                        // Include user-facing system apps too (Samsung Camera, Gallery):
+                        // the user must be able to choose them, e.g. Tour = Camera only.
+                        seen.add(pkg);
+                        AppEntry e = new AppEntry();
+                        e.pkg = pkg;
+                        e.label = pkg;
+                        try { e.label = ri.loadLabel(pm).toString(); } catch (Exception ignored) {}
+                        if (Prefs.isSystemApp(MainActivity.this, pkg)) {
+                            e.label = e.label + " (system app)";
+                        }
+                        try { e.icon = pm.getApplicationIcon(pkg); } catch (Exception ignored) {}
+                        apps.add(e);
+                    }
+                    Collections.sort(apps, new Comparator<AppEntry>() {
+                        @Override public int compare(AppEntry a, AppEntry b) {
+                            return a.label.compareToIgnoreCase(b.label);
+                        }
+                    });
+                } catch (Exception ignored) {}
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        appListLayout.removeAllViews();
+                        appEntries.clear();
+                        if (apps.isEmpty()) {
+                            text(appListLayout, "No apps found.", 15, SUB, false);
+                            return;
+                        }
+                        for (final AppEntry e : apps) {
+                            LinearLayout row = new LinearLayout(MainActivity.this);
+                            row.setOrientation(LinearLayout.HORIZONTAL);
+                            row.setGravity(Gravity.CENTER_VERTICAL);
+                            row.setPadding(dp(6), dp(8), dp(6), dp(8));
+                            row.setClickable(true);
+                            if (e.icon != null) {
+                                ImageView iv = new ImageView(MainActivity.this);
+                                iv.setImageDrawable(e.icon);
+                                LinearLayout.LayoutParams ip =
+                                        new LinearLayout.LayoutParams(dp(40), dp(40));
+                                ip.setMargins(0, 0, dp(12), 0);
+                                iv.setLayoutParams(ip);
+                                row.addView(iv);
+                            }
+                            LinearLayout col = new LinearLayout(MainActivity.this);
+                            col.setOrientation(LinearLayout.VERTICAL);
+                            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                            row.addView(col);
+                            text(col, e.label, 16, TEXT, false);
+                            text(col, e.pkg, 12, SUB, false);
+                            final CheckBox cb = new CheckBox(MainActivity.this);
+                            cb.setChecked(whitelist.contains(e.pkg));
+                            cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                                @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
+                                    if (checked) whitelist.add(e.pkg);
+                                    else whitelist.remove(e.pkg);
+                                    Prefs.setWhitelist(MainActivity.this, whitelist);
+                                    if (!applyingPreset) {
+                                        Prefs.setPresetName(MainActivity.this, "Custom choice");
+                                    }
+                                    updateCount();
+                                }
+                            });
+                            row.addView(cb);
+                            row.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    cb.setChecked(!cb.isChecked());
+                                }
+                            });
+                            e.check = cb;
+                            e.row = row;
+                            appEntries.add(e);
+                            appListLayout.addView(row);
+                        }
+                        updateCount();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ------------------------------------------------------------------ Misc
+    private void clearDeviceOwner() {
+        try {
+            SaverService.stop(this);
+            SaverService.unsuspendAll(this);
+            Prefs.setDeviceOwnerSuspensionEnabled(this, false);
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            if (dpm != null && dpm.isDeviceOwnerApp(getPackageName())) {
+                dpm.clearDeviceOwnerApp(getPackageName());
+                Toast.makeText(this, "Device Owner removed. The app can now be uninstalled.",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this,
+                        "This app is not Device Owner; nothing to remove. Settings restored.",
+                        Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not remove Device Owner: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+        updateStatus();
+    }
+
+    private void openSettings(String[] actions) {
+        for (String a : actions) {
+            try {
+                Intent i = new Intent(a);
+                i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
+        Toast.makeText(this, "Could not open Settings", Toast.LENGTH_SHORT).show();
+    }
+
+    private void openSettingsUri(String action) {
+        try {
+            Intent i = new Intent(action, Uri.parse("package:" + getPackageName()));
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            openSettings(new String[]{Settings.ACTION_SETTINGS});
+        }
+    }
+}
