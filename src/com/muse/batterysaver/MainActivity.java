@@ -103,6 +103,8 @@ public class MainActivity extends Activity {
     private TextView shizukuStatusView;
     private TextView diagnosticsView;
     private Button installPendingButton;
+    private LinearLayout updateBanner;
+    private TextView updateBannerText;
     private EditText repoField;
     private Button internetOnButton;
     private Button internetOffButton;
@@ -210,6 +212,9 @@ public class MainActivity extends Activity {
                     @Override public void run() { maybeAutoShowWizard(); }
                 }, 500);
         // Silent update check (throttled to once per 6h, online only).
+        Updater.setUpdateListener(new Updater.UpdateListener() {
+            @Override public void onUpdateStateChanged() { refreshUpdateBanner(); }
+        });
         Updater.maybeAutoCheck(this);
         ForceClose.setStatusListener(new ForceClose.StatusListener() {
             @Override public void onShizukuStatusChanged() {
@@ -238,6 +243,7 @@ public class MainActivity extends Activity {
         refreshChecklist();
         refreshShizukuStatus();
         refreshDiagnostics();
+        refreshUpdateBanner();
         // Returning from a system permission screen: re-check and move on.
         if (wizardActive) advanceWizardIfGranted();
     }
@@ -409,13 +415,87 @@ public class MainActivity extends Activity {
         if (tab == TAB_HOME) refreshChecklist();
     }
 
+    /** Show/hide the Home update banner from the last check result. */
+    private void refreshUpdateBanner() {
+        if (updateBanner == null) return;
+        String v = Updater.bannerVersion(this);
+        if (v == null) {
+            updateBanner.setVisibility(View.GONE);
+        } else {
+            updateBannerText.setText("Update available: v" + v);
+            updateBanner.setVisibility(View.VISIBLE);
+        }
+    }
+
     private View buildHomeTab() {
         LinearLayout[] holder = new LinearLayout[1];
         ScrollView page = scrollPage(holder);
         LinearLayout root = holder[0];
 
+        // Update banner (v1.10): prominent, top of Home, when a newer
+        // version is found; dismissible for that version.
+        updateBanner = card(root);
+        updateBanner.setBackground(rounded(CARD_SELECTED, ACCENT, 20));
+        updateBannerText = text(updateBanner, "", 19, TEXT, true);
+        text(updateBanner, "A new version is ready. Tap Update now to download "
+                + "and install it - your settings and app choices are kept.",
+                14, SUB, false);
+        Button updateNow = pill(updateBanner, "Update now", ACCENT, Color.BLACK);
+        updateNow.setTextSize(18);
+        updateNow.setTypeface(Typeface.DEFAULT_BOLD);
+        updateNow.setPadding(dp(16), dp(18), dp(16), dp(18));
+        updateNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Updater.downloadAvailable(MainActivity.this);
+            }
+        });
+        Button dismissUpdate = pill(updateBanner, "Dismiss", CARD, TEXT);
+        dismissUpdate.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String v2 = Updater.bannerVersion(MainActivity.this);
+                if (v2 != null) Prefs.setDismissedUpdateVersion(MainActivity.this, v2);
+                refreshUpdateBanner();
+            }
+        });
+        updateBanner.setVisibility(View.GONE);
+
         LinearLayout hero = card(root);
         text(hero, "Battery Saver Shaon", 29, TEXT, true);
+        // Version + update button right at the top (v1.10), not buried in Settings.
+        LinearLayout versionRow = new LinearLayout(this);
+        versionRow.setOrientation(LinearLayout.HORIZONTAL);
+        versionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams vrp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vrp.setMargins(0, dp(4), 0, dp(4));
+        versionRow.setLayoutParams(vrp);
+        hero.addView(versionRow);
+        TextView versionChip = new TextView(this);
+        versionChip.setText("Version " + Updater.currentVersion(this));
+        versionChip.setTextSize(16);
+        versionChip.setTextColor(ACCENT);
+        versionChip.setTypeface(Typeface.DEFAULT_BOLD);
+        versionChip.setBackground(rounded(CARD_SELECTED, ACCENT, 999));
+        versionChip.setPadding(dp(14), dp(8), dp(14), dp(8));
+        versionRow.addView(versionChip);
+        Button checkUpdatesTop = new Button(this);
+        checkUpdatesTop.setText("Check for updates");
+        checkUpdatesTop.setTextSize(16);
+        checkUpdatesTop.setAllCaps(false);
+        checkUpdatesTop.setTextColor(Color.BLACK);
+        checkUpdatesTop.setTypeface(Typeface.DEFAULT_BOLD);
+        checkUpdatesTop.setBackground(rounded(ACCENT, 0, 999));
+        checkUpdatesTop.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout.LayoutParams cup = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cup.setMargins(dp(10), 0, 0, 0);
+        checkUpdatesTop.setLayoutParams(cup);
+        checkUpdatesTop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Updater.checkManually(MainActivity.this);
+            }
+        });
+        versionRow.addView(checkUpdatesTop);
         text(hero, "Extreme battery saver for Samsung Galaxy S24 Ultra and other Android phones",
                 14, SUB, false);
         LinearLayout heroRow = new LinearLayout(this);

@@ -140,6 +140,24 @@ public final class Prefs {
         sp(c).edit().putLong("last_update_check", t).apply();
     }
     public static String pendingUpdatePath(Context c) { return sp(c).getString("pending_update_path", ""); }
+    // Update banner (v1.10): newest version found by auto/manual check,
+    // persisted so the Home banner survives restarts; dismissible per version.
+    public static String availableUpdateVersion(Context c) { return sp(c).getString("available_update_version", ""); }
+    public static String availableUpdateUrl(Context c) { return sp(c).getString("available_update_url", ""); }
+    public static long availableUpdateSize(Context c) { return sp(c).getLong("available_update_size", -1L); }
+    public static void setAvailableUpdate(Context c, String version, String url, long size) {
+        sp(c).edit().putString("available_update_version", version)
+                .putString("available_update_url", url)
+                .putLong("available_update_size", size).apply();
+    }
+    public static void clearAvailableUpdate(Context c) {
+        sp(c).edit().remove("available_update_version").remove("available_update_url")
+                .remove("available_update_size").apply();
+    }
+    public static String dismissedUpdateVersion(Context c) { return sp(c).getString("dismissed_update_version", ""); }
+    public static void setDismissedUpdateVersion(Context c, String v) {
+        sp(c).edit().putString("dismissed_update_version", v).apply();
+    }
     public static void setPendingUpdatePath(Context c, String v) {
         sp(c).edit().putString("pending_update_path", v == null ? "" : v).apply();
     }

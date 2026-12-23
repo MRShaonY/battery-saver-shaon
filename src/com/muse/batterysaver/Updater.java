@@ -41,6 +41,15 @@ import java.net.URL;
 public final class Updater {
     private Updater() {}
 
+    /** Notified (main thread) when a check finds/clears an available update,
+     *  so the Home banner can refresh. */
+    public interface UpdateListener { void onUpdateStateChanged(); }
+    private static UpdateListener listener;
+    public static void setUpdateListener(UpdateListener l) { listener = l; }
+    private static void notifyListener() {
+        if (listener != null) listener.onUpdateStateChanged();
+    }
+
     private static final long AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000; // 6 hours
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -62,7 +71,7 @@ public final class Updater {
             String v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
             if (v != null && v.length() > 0) return v;
         } catch (Exception ignored) {}
-        return "1.7";
+        return "1.10";
     }
 
     /** Compare dotted versions; returns >0 if a is newer than b. */
@@ -178,6 +187,8 @@ public final class Updater {
                                 return;
                             }
                             if (compareVersions(tag, current) <= 0) {
+                                Prefs.clearAvailableUpdate(activity);
+                                notifyListener();
                                 if (manual) {
                                     new AlertDialog.Builder(activity)
                                             .setTitle("You're up to date")
@@ -196,7 +207,13 @@ public final class Updater {
                                                 + "to the GitHub release and try again.");
                                 return;
                             }
-                            showUpdateDialog(activity, stripV(tag), current, notes, url, size);
+                            Prefs.setAvailableUpdate(activity, stripV(tag), url, size);
+                            notifyListener();
+                            // Auto-check: the prominent Home banner announces it
+                            // (no surprise dialog). Manual check: dialog as before.
+                            if (manual) {
+                                showUpdateDialog(activity, stripV(tag), current, notes, url, size);
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -398,6 +415,30 @@ public final class Updater {
         } catch (Exception e) {
             errorDialog(activity, "Could not open the installer.\n\n(" + e.getMessage() + ")");
         }
+    }
+
+    /** Newest version found by a check, if newer than installed and not
+     *  dismissed by the user; otherwise null. Drives the Home banner. */
+    public static String bannerVersion(Context c) {
+        String v = Prefs.availableUpdateVersion(c);
+        if (v == null || v.length() == 0) return null;
+        if (compareVersions(v, currentVersion(c)) <= 0) return null;
+        if (v.equals(Prefs.dismissedUpdateVersion(c))) return null;
+        return v;
+    }
+
+    /** "Update now" from the Home banner: download the found release. */
+    public static void downloadAvailable(final Activity activity) {
+        String url = Prefs.availableUpdateUrl(activity);
+        if (url == null || url.length() == 0) {
+            checkManually(activity);
+            return;
+        }
+        if (!isOnline(activity)) {
+            toast(activity, "No internet connection. Connect and try again.");
+            return;
+        }
+        downloadAndInstall(activity, url);
     }
 
     /** The previously downloaded update file, if it still exists. */
