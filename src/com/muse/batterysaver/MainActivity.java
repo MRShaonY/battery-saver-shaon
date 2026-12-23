@@ -83,7 +83,23 @@ public class MainActivity extends Activity {
     private TextView countView;
     private TextView permissionStatusView;
     private TextView checklistView;
+    private TextView checklistTitleView;
+    private Button setupButton;
     private LinearLayout checklistCard;
+    // Guided setup wizard (v1.9): 7 steps, essential first.
+    private static final int STEP_NOTIFICATIONS = 0;
+    private static final int STEP_USAGE = 1;
+    private static final int STEP_BATTERY = 2;
+    private static final int STEP_DND = 3;
+    private static final int STEP_WRITE = 4;
+    private static final int STEP_INSTALL = 5;
+    private static final int STEP_SHIZUKU = 6;
+    private static final int SETUP_STEPS = 7;
+    private boolean wizardActive = false;
+    private int wizardStep = 0;
+    private final boolean[] wizardSkipped = new boolean[SETUP_STEPS];
+    private AlertDialog wizardDialog;
+    private boolean batteryWarnAcknowledged = false;
     private TextView shizukuStatusView;
     private TextView diagnosticsView;
     private Button installPendingButton;
@@ -186,11 +202,13 @@ public class MainActivity extends Activity {
         selectedApps.addAll(Prefs.selectedApps(this));
         buildUi();
         checkStaleState();
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);
-        }
+        // Guided setup: Android cannot grant these special accesses at install
+        // time, so ask properly on first launch / update and whenever an
+        // essential permission is missing.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                new Runnable() {
+                    @Override public void run() { maybeAutoShowWizard(); }
+                }, 500);
         // Silent update check (throttled to once per 6h, online only).
         Updater.maybeAutoCheck(this);
         ForceClose.setStatusListener(new ForceClose.StatusListener() {
@@ -200,6 +218,9 @@ public class MainActivity extends Activity {
                         refreshChecklist();
                         refreshShizukuStatus();
                         refreshDiagnostics();
+                        if (wizardActive && wizardStep == STEP_SHIZUKU) {
+                            advanceWizardIfGranted();
+                        }
                     }
                 });
             }
@@ -217,6 +238,15 @@ public class MainActivity extends Activity {
         refreshChecklist();
         refreshShizukuStatus();
         refreshDiagnostics();
+        // Returning from a system permission screen: re-check and move on.
+        if (wizardActive) advanceWizardIfGranted();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refreshChecklist();
+        if (wizardActive) advanceWizardIfGranted();
     }
 
     /** If a mode was left active but the service died (crash/kill), restore
@@ -424,31 +454,20 @@ public class MainActivity extends Activity {
         });
 
 
-        // Permission / setup checklist (only nagging items are highlighted)
+        // Setup progress (v1.9 guided wizard): x/7 done, one big button.
         checklistCard = card(root);
-        text(checklistCard, "Setup checklist", 17, TEXT, true);
+        checklistTitleView = text(checklistCard, "Setup required", 19, TEXT, true);
+        text(checklistCard, "Android does not allow these permissions to be granted "
+                + "at install time or silently. Tap Start setup and allow each one "
+                + "on the system screen that opens - the app guides you step by step "
+                + "and ticks each one off.", 14, SUB, false);
         checklistView = text(checklistCard, "", 15, SUB, false);
-        Button fixUsage = pill(checklistCard, "Grant Usage access", CARD, TEXT);
-        fixUsage.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Toast.makeText(MainActivity.this,
-                        "Choose Battery Saver Shaon in the list and turn on Usage access.",
-                        Toast.LENGTH_LONG).show();
-                openSettings(new String[]{Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                        Settings.ACTION_SETTINGS});
-            }
-        });
-        Button fixBattery = pill(checklistCard,
-                "Allow unrestricted battery (stop Samsung killing the service)", CARD, TEXT);
-        fixBattery.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                openSettingsUri(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-            }
-        });
-        Button fixShizuku = pill(checklistCard,
-                "Force-close engine (Shizuku) - set up in Settings", CARD_SELECTED, ACCENT);
-        fixShizuku.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showTab(TAB_SETTINGS); }
+        setupButton = pill(checklistCard, "Start setup", ACCENT, Color.BLACK);
+        setupButton.setTextSize(18);
+        setupButton.setTypeface(Typeface.DEFAULT_BOLD);
+        setupButton.setPadding(dp(16), dp(18), dp(16), dp(18));
+        setupButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openSetupWizard(-1); }
         });
 
         // Selected Apps Mode quick-start (prominent): 2-4 chosen apps stay open
@@ -789,13 +808,23 @@ public class MainActivity extends Activity {
         // ---- Permissions ----
         section(root, "Permissions");
         LinearLayout perm = card(root);
-        text(perm, "No permission is mandatory. Anything you skip is simply left out; "
-                + "the app will not crash. Blocking other apps (the guard), Selected Apps "
-                + "Mode and General Mode "
-                + "need Usage access; without it the guard cannot work at all: the saver "
-                + "cannot detect which app is in front, so it cannot bring you back or "
-                + "close background apps. Please grant Usage access below.",
+        text(perm, "Android does not allow these special accesses to be granted at "
+                + "install time or silently - you tap Allow on each system screen. "
+                + "Use the guided setup below and the app walks you through all 7 "
+                + "steps in order, ticking each one off. Essential: Notifications, "
+                + "Usage access and Ignore battery optimisation. Without Usage access "
+                + "the guard cannot work at all: the saver cannot detect which app is "
+                + "in front, so it cannot bring you back or close background apps.",
                 14, SUB, false);
+        Button wizard = pill(perm, "Open guided setup (7 steps)", ACCENT, Color.BLACK);
+        wizard.setTypeface(Typeface.DEFAULT_BOLD);
+        wizard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openSetupWizard(-1); }
+        });
+        Button notif = pill(perm, "Notifications (Stop button while a mode is on)", CARD, TEXT);
+        notif.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { launchStepAction(STEP_NOTIFICATIONS); }
+        });
         Button dnd = pill(perm, "Do Not Disturb access (silence except calls)", CARD, TEXT);
         dnd.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -816,8 +845,7 @@ public class MainActivity extends Activity {
                         "Choose Battery Saver Shaon in the list and turn on Usage access. "
                                 + "Settings and uninstall are never blocked.",
                         Toast.LENGTH_LONG).show();
-                openSettings(new String[]{Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                        Settings.ACTION_SETTINGS});
+                openUsageAccessSettings();
             }
         });
         Button battery = pill(perm, "Ignore battery optimisation (keep service alive)", CARD, TEXT);
@@ -832,6 +860,11 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
                 openSettingsUri(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
             }
+        });
+        Button installUnknown = pill(perm,
+                "Install unknown apps (for in-app updates)", CARD, TEXT);
+        installUnknown.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { launchStepAction(STEP_INSTALL); }
         });
         Button dev = pill(perm, "Developer options (background process limit)", CARD, TEXT);
         dev.setOnClickListener(new View.OnClickListener() {
@@ -914,7 +947,7 @@ public class MainActivity extends Activity {
                 + "(automatically on open, at most once every 6 hours, and whenever you tap "
                 + "Check for updates). When a new version is found, tap Download & install in "
                 + "the dialog. The repository must be public; each release must attach "
-                + "BatterySaverShaon.apk with a tag like v1.8, signed with the same key.",
+                + "BatterySaverShaon.apk with a tag like v1.9, signed with the same key.",
                 14, SUB, false);
         repoField = new EditText(this);
         repoField.setHint("owner/repo (e.g. MRShaonY/battery-saver-shaon)");
@@ -1061,28 +1094,41 @@ public class MainActivity extends Activity {
 
     private void refreshChecklist() {
         if (checklistView == null) return;
-        boolean usage = Prefs.hasUsageAccess(this);
-        boolean notif = notificationsGranted();
-        boolean batt = batteryExempt();
-        int shizuku = ForceClose.status(this);
+        int done = setupDoneCount();
         StringBuilder sb = new StringBuilder();
-        sb.append(usage ? "\u2713" : "\u2717")
-          .append(" Usage access (required for the guard)")
-          .append(usage ? "" : " - NOT granted: guard cannot work!").append("\n");
-        sb.append(notif ? "\u2713" : "\u2717")
-          .append(" Notifications (Stop button while a mode is on)\n");
-        sb.append(batt ? "\u2713" : "\u2717")
-          .append(" Unrestricted battery (Samsung may kill the service otherwise)\n");
-        sb.append(shizuku == ForceClose.STATUS_READY ? "\u2713" : "\u2717")
-          .append(" Force-close engine (Shizuku): ")
-          .append(shizuku == ForceClose.STATUS_READY ? "Ready - real force-close ON"
-                  : shizuku == ForceClose.STATUS_NO_PERMISSION
-                        ? "running, permission needed"
-                  : shizuku == ForceClose.STATUS_NOT_RUNNING
-                        ? "installed, not running"
-                        : "not installed - apps cannot be force-closed");
+        for (int i = 0; i < SETUP_STEPS; i++) {
+            boolean ok = stepGranted(i);
+            sb.append(ok ? "\u2713" : "\u2717").append(" ")
+              .append(stepName(i));
+            if (stepEssential(i)) sb.append(" (essential)");
+            if (!ok && i == STEP_USAGE) sb.append(" - NOT granted: guard cannot work!");
+            if (i == STEP_SHIZUKU) {
+                int shizuku = ForceClose.status(this);
+                sb.append(": ").append(shizuku == ForceClose.STATUS_READY
+                        ? "Ready - real force-close ON"
+                        : shizuku == ForceClose.STATUS_NO_PERMISSION
+                              ? "running, permission needed"
+                        : shizuku == ForceClose.STATUS_NOT_RUNNING
+                              ? "installed, not running"
+                              : "not installed - apps cannot be force-closed");
+            }
+            if (i < SETUP_STEPS - 1) sb.append("\n");
+        }
         checklistView.setText(sb.toString());
-        boolean allOk = usage && notif && batt && shizuku == ForceClose.STATUS_READY;
+        boolean essentialOk = !essentialMissing();
+        boolean allOk = done == SETUP_STEPS;
+        if (checklistTitleView != null) {
+            checklistTitleView.setText(allOk ? "Setup complete (" + done + "/"
+                    + SETUP_STEPS + ")"
+                    : essentialOk ? "Setup progress (" + done + "/" + SETUP_STEPS + " done)"
+                    : "Setup required (" + done + "/" + SETUP_STEPS + " done)");
+            checklistTitleView.setTextColor(allOk ? ACCENT : WARN);
+        }
+        if (setupButton != null) {
+            setupButton.setText(allOk ? "Review setup"
+                    : done == 0 ? "Start setup" : "Continue setup");
+            setupButton.setVisibility(allOk ? View.GONE : View.VISIBLE);
+        }
         if (checklistCard != null) {
             checklistCard.setBackground(rounded(allOk ? CARD : CARD_SELECTED,
                     allOk ? STROKE : WARN, 20));
@@ -1201,6 +1247,8 @@ public class MainActivity extends Activity {
           .append("\n");
         sb.append("- Notifications: ")
           .append(notificationsGranted() ? "granted" : "not granted").append("\n");
+        sb.append("- Install unknown apps (updates): ")
+          .append(stepGranted(STEP_INSTALL) ? "granted" : "not granted").append("\n");
         sb.append("- Force-close engine (Shizuku): ")
           .append(ForceClose.statusText(this));
         permissionStatusView.setText(sb.toString());
@@ -1221,41 +1269,442 @@ public class MainActivity extends Activity {
                 Updater.pendingUpdateFile(this) != null ? View.VISIBLE : View.GONE);
     }
 
+
+    // ------------------------------------------------- Guided setup wizard
+    private String stepName(int step) {
+        switch (step) {
+            case STEP_NOTIFICATIONS: return "Notifications";
+            case STEP_USAGE: return "Usage access";
+            case STEP_BATTERY: return "Ignore battery optimisation";
+            case STEP_DND: return "Do Not Disturb access";
+            case STEP_WRITE: return "Modify system settings";
+            case STEP_INSTALL: return "Install unknown apps";
+            default: return "Shizuku force-close";
+        }
+    }
+
+    private String stepWhy(int step) {
+        switch (step) {
+            case STEP_NOTIFICATIONS:
+                return "Shows the running-mode notification with the Stop button.";
+            case STEP_USAGE:
+                return "Lets the saver see which app is in front, so it can block "
+                        + "and close non-allowed apps. Without this the guard "
+                        + "cannot work at all.";
+            case STEP_BATTERY:
+                return "Stops Samsung from killing the saver service in the "
+                        + "background while a mode is on.";
+            case STEP_DND:
+                return "Silences calls and alerts in the quiet modes "
+                        + "(except the calls a mode allows).";
+            case STEP_WRITE:
+                return "Lowers brightness and screen timeout on the saver "
+                        + "screen, and restores them when you exit.";
+            case STEP_INSTALL:
+                return "Lets the in-app updater install new versions from GitHub.";
+            default:
+                return "Real force-close of other apps. Android does not let a "
+                        + "normal app force-stop others; Shizuku (free, no root, "
+                        + "no PC) provides that power.";
+        }
+    }
+
+    private boolean stepEssential(int step) {
+        return step == STEP_NOTIFICATIONS || step == STEP_USAGE
+                || step == STEP_BATTERY;
+    }
+
+    private boolean stepGranted(int step) {
+        try {
+            switch (step) {
+                case STEP_NOTIFICATIONS: return notificationsGranted();
+                case STEP_USAGE: return Prefs.hasUsageAccess(this);
+                case STEP_BATTERY: return batteryExempt();
+                case STEP_DND: {
+                    NotificationManager nm = (NotificationManager)
+                            getSystemService(NOTIFICATION_SERVICE);
+                    return nm != null && nm.isNotificationPolicyAccessGranted();
+                }
+                case STEP_WRITE: return Settings.System.canWrite(this);
+                case STEP_INSTALL:
+                    return Build.VERSION.SDK_INT < 26
+                            || getPackageManager().canRequestPackageInstalls();
+                default: return ForceClose.isReady(this);
+            }
+        } catch (Exception e) { return false; }
+    }
+
+    private int setupDoneCount() {
+        int n = 0;
+        for (int i = 0; i < SETUP_STEPS; i++) if (stepGranted(i)) n++;
+        return n;
+    }
+
+    private boolean essentialMissing() {
+        return !stepGranted(STEP_NOTIFICATIONS) || !stepGranted(STEP_USAGE)
+                || !stepGranted(STEP_BATTERY);
+    }
+
+    /** First missing, non-skipped step scanning from {@code from}, wrapping. */
+    private int nextMissingStep(int from) {
+        for (int k = 0; k < SETUP_STEPS; k++) {
+            int i = (from + k) % SETUP_STEPS;
+            if (!stepGranted(i) && !wizardSkipped[i]) return i;
+        }
+        return -1;
+    }
+
+    private void maybeAutoShowWizard() {
+        if (isFinishing() || wizardActive) return;
+        int seenVersion = Prefs.sp(this).getInt("setup_wizard_version", 0);
+        boolean anyMissing = setupDoneCount() < SETUP_STEPS;
+        if (essentialMissing() || (anyMissing && seenVersion < 10)) {
+            Prefs.sp(this).edit().putInt("setup_wizard_version", 10).apply();
+            openSetupWizard(-1);
+        }
+    }
+
+    /** Open the wizard at {@code startStep}, or the first missing step if -1. */
+    private void openSetupWizard(int startStep) {
+        for (int i = 0; i < SETUP_STEPS; i++) wizardSkipped[i] = false;
+        int step = startStep >= 0 && !stepGranted(startStep)
+                ? startStep : nextMissingStep(0);
+        if (step < 0) {
+            Toast.makeText(this, "Setup complete - all " + SETUP_STEPS
+                    + " permissions granted.", Toast.LENGTH_LONG).show();
+            refreshChecklist();
+            return;
+        }
+        wizardActive = true;
+        wizardStep = step;
+        showWizardStep();
+    }
+
+    private void closeWizard() {
+        wizardActive = false;
+        if (wizardDialog != null) {
+            try { wizardDialog.dismiss(); } catch (Exception ignored) {}
+            wizardDialog = null;
+        }
+        refreshChecklist();
+        refreshPermissionStatus();
+    }
+
+    /** Called on return from a system screen: tick off and auto-advance. */
+    private void advanceWizardIfGranted() {
+        if (!wizardActive) return;
+        refreshChecklist();
+        if (!stepGranted(wizardStep)) {
+            // Still missing (maybe Shizuku status changed): refresh the step.
+            showWizardStep();
+            return;
+        }
+        int next = nextMissingStep(wizardStep + 1);
+        if (next < 0) {
+            int done = setupDoneCount();
+            boolean essentialOk = !essentialMissing();
+            closeWizard();
+            new AlertDialog.Builder(this)
+                    .setTitle(essentialOk ? "Setup done" : "Setup paused")
+                    .setMessage(done + "/" + SETUP_STEPS + " steps granted."
+                            + (essentialOk
+                                ? "\n\nAll essential permissions are on - the guard "
+                                  + "can now work. You can finish any skipped steps "
+                                  + "any time from Home > Continue setup."
+                                : "\n\nSome essential permissions are still missing, "
+                                  + "so modes cannot guard properly yet. Tap "
+                                  + "Continue setup on Home whenever you are ready."))
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        wizardStep = next;
+        showWizardStep();
+    }
+
+    private void showWizardStep() {
+        if (wizardDialog != null) {
+            try { wizardDialog.dismiss(); } catch (Exception ignored) {}
+            wizardDialog = null;
+        }
+        final int step = wizardStep;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+        text(root, essentialMissing() ? "Setup required" : "Setup",
+                24, TEXT, true);
+        text(root, "Step " + (step + 1) + " of " + SETUP_STEPS + "  -  "
+                + setupDoneCount() + "/" + SETUP_STEPS + " done"
+                + (stepEssential(step) ? "  -  essential" : "  -  optional, can skip"),
+                14, ACCENT, true);
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < SETUP_STEPS; i++) {
+            list.append(stepGranted(i) ? "\u2713" : i == step ? "\u25B6" : "\u25CB")
+                .append(" ").append(i + 1).append(". ").append(stepName(i));
+            if (i < SETUP_STEPS - 1) list.append("\n");
+        }
+        text(root, list.toString(), 15, SUB, false);
+        text(root, stepName(step), 20, TEXT, true);
+        text(root, stepWhy(step), 15, SUB, false);
+        if (step == STEP_USAGE) {
+            text(root, "On the next screen choose Battery Saver Shaon in the list "
+                    + "and turn on Usage access, then come back - setup continues "
+                    + "automatically.", 14, WARN, false);
+        } else if (step == STEP_SHIZUKU) {
+            text(root, "Status: " + ForceClose.statusText(this), 15, WARN, true);
+            text(root, "Install Shizuku, start it via Wireless debugging (guide "
+                    + "below), then grant it permission here.", 14, SUB, false);
+        } else {
+            text(root, "Tap the button, tap Allow on the system screen, then come "
+                    + "back - setup continues automatically.", 14, SUB, false);
+        }
+
+        Button primary = pill(root, stepButtonLabel(step), ACCENT, Color.BLACK);
+        primary.setTextSize(18);
+        primary.setTypeface(Typeface.DEFAULT_BOLD);
+        primary.setPadding(dp(16), dp(18), dp(16), dp(18));
+        primary.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { launchStepAction(step); }
+        });
+        if (step == STEP_SHIZUKU) {
+            Button guide = pill(root, "Shizuku setup guide (Samsung, no PC)",
+                    CARD, TEXT);
+            guide.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showShizukuGuide(); }
+            });
+            if (ForceClose.isShizukuInstalled(MainActivity.this)
+                    && ForceClose.status(MainActivity.this)
+                            != ForceClose.STATUS_NOT_INSTALLED) {
+                Button open = pill(root, "Open Shizuku app", CARD, TEXT);
+                open.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try {
+                            Intent i = getPackageManager().getLaunchIntentForPackage(
+                                    ForceClose.SHIZUKU_PKG);
+                            if (i != null) startActivity(i);
+                        } catch (Exception ignored) {}
+                    }
+                });
+            }
+        }
+        Button skip = pill(root, stepEssential(step)
+                ? "Later (mode guard will not work yet)" : "Skip for now",
+                CARD, TEXT);
+        skip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                wizardSkipped[step] = true;
+                int next = nextMissingStep(step + 1);
+                if (next < 0) {
+                    // Reuse the completion path.
+                    wizardStep = step;
+                    // Pretend-granted scan is done; show summary directly.
+                    int done = setupDoneCount();
+                    boolean essentialOk = !essentialMissing();
+                    closeWizard();
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(essentialOk ? "Setup done" : "Setup paused")
+                            .setMessage(done + "/" + SETUP_STEPS + " steps granted."
+                                    + (essentialOk
+                                        ? "\n\nAll essential permissions are on."
+                                        : "\n\nEssential permissions are still "
+                                          + "missing. Tap Continue setup on Home "
+                                          + "whenever you are ready."))
+                            .setPositiveButton("OK", null)
+                            .show();
+                } else {
+                    wizardStep = next;
+                    showWizardStep();
+                }
+            }
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.addView(root);
+        wizardDialog = new AlertDialog.Builder(this)
+                .setView(scroll)
+                .setCancelable(true)
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override public void onCancel(DialogInterface d) {
+                        wizardActive = false;
+                        wizardDialog = null;
+                        refreshChecklist();
+                    }
+                })
+                .create();
+        wizardDialog.show();
+    }
+
+    private String stepButtonLabel(int step) {
+        switch (step) {
+            case STEP_NOTIFICATIONS: return "Allow notifications";
+            case STEP_USAGE: return "Open Usage access settings";
+            case STEP_BATTERY: return "Allow unrestricted battery";
+            case STEP_DND: return "Open Do Not Disturb access";
+            case STEP_WRITE: return "Open Modify system settings";
+            case STEP_INSTALL: return "Allow install unknown apps";
+            default: {
+                int st = ForceClose.status(this);
+                if (st == ForceClose.STATUS_NOT_INSTALLED) return "Install Shizuku";
+                if (st == ForceClose.STATUS_NO_PERMISSION) {
+                    return "Grant Shizuku permission";
+                }
+                return "Open Shizuku / grant permission";
+            }
+        }
+    }
+
+    private void openUsageAccessSettings() {
+        Toast.makeText(this,
+                "Choose Battery Saver Shaon in the list and turn on Usage access.",
+                Toast.LENGTH_LONG).show();
+        // Package-specific variant first (some phones open our row directly),
+        // then the plain list, then Settings.
+        try {
+            Intent i = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {}
+        openSettings(new String[]{Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                Settings.ACTION_SETTINGS});
+    }
+
+    private void launchStepAction(int step) {
+        switch (step) {
+            case STEP_NOTIFICATIONS: {
+                if (Build.VERSION.SDK_INT >= 33 && !notificationsGranted()) {
+                    boolean asked = Prefs.sp(this)
+                            .getBoolean("notif_asked", false);
+                    if (asked && !shouldShowRequestPermissionRationale(
+                            Manifest.permission.POST_NOTIFICATIONS)) {
+                        // Permanently denied: system app-notification screen.
+                        try {
+                            Intent i = new Intent(
+                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                            startActivity(i);
+                            return;
+                        } catch (Exception ignored) {}
+                    }
+                    Prefs.sp(this).edit().putBoolean("notif_asked", true).apply();
+                    requestPermissions(new String[]{
+                            Manifest.permission.POST_NOTIFICATIONS}, 71);
+                } else {
+                    Toast.makeText(this, "Notifications already allowed.",
+                            Toast.LENGTH_SHORT).show();
+                    if (wizardActive) advanceWizardIfGranted();
+                }
+                break;
+            }
+            case STEP_USAGE:
+                openUsageAccessSettings();
+                break;
+            case STEP_BATTERY:
+                if (batteryExempt()) {
+                    Toast.makeText(this, "Already allowed.", Toast.LENGTH_SHORT).show();
+                    if (wizardActive) advanceWizardIfGranted();
+                } else {
+                    openSettingsUri(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                }
+                break;
+            case STEP_DND:
+                openSettings(new String[]{
+                        Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+                break;
+            case STEP_WRITE:
+                openSettingsUri(Settings.ACTION_MANAGE_WRITE_SETTINGS);
+                break;
+            case STEP_INSTALL:
+                if (Build.VERSION.SDK_INT >= 26) {
+                    openSettingsUri(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                }
+                break;
+            default: { // Shizuku
+                int st = ForceClose.status(this);
+                if (st == ForceClose.STATUS_NOT_INSTALLED) {
+                    openUrl("market://details?id=" + ForceClose.SHIZUKU_PKG,
+                            "https://play.google.com/store/apps/details?id="
+                                    + ForceClose.SHIZUKU_PKG);
+                } else if (!ForceClose.requestPermission(this)) {
+                    Toast.makeText(this,
+                            "Shizuku is not running yet. Open Shizuku and start it "
+                                    + "via Wireless debugging first (see guide).",
+                            Toast.LENGTH_LONG).show();
+                    try {
+                        Intent i = getPackageManager().getLaunchIntentForPackage(
+                                ForceClose.SHIZUKU_PKG);
+                        if (i != null) startActivity(i);
+                    } catch (Exception ignored) {}
+                }
+                break;
+            }
+        }
+    }
+
+    /** Gate before starting any mode: Usage access is required, battery
+     *  optimisation exemption is strongly warned about. */
+    private void setupGate(final Runnable proceed) {
+        if (!Prefs.hasUsageAccess(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Usage access is required")
+                    .setMessage("Without Usage access the saver cannot see which "
+                            + "app is in front, so it cannot block or close "
+                            + "non-allowed apps - the mode would not really work. "
+                            + "Grant it in the guided setup (one tap on the "
+                            + "system screen), then start the mode again.\n\n"
+                            + "Settings, uninstall, calls and emergency calls are "
+                            + "never blocked either way.")
+                    .setPositiveButton("Open setup",
+                            new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            openSetupWizard(STEP_USAGE);
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        if (!batteryExempt() && !batteryWarnAcknowledged) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Battery optimisation is still on")
+                    .setMessage("Samsung may kill the saver service in the "
+                            + "background, stopping the mode without warning. "
+                            + "Allow unrestricted battery in setup for a stable "
+                            + "mode, or start anyway.")
+                    .setPositiveButton("Continue setup",
+                            new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            openSetupWizard(STEP_BATTERY);
+                        }
+                    })
+                    .setNegativeButton("Start anyway",
+                            new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            batteryWarnAcknowledged = true;
+                            proceed.run();
+                        }
+                    })
+                    .setNeutralButton("Cancel", null)
+                    .show();
+            return;
+        }
+        proceed.run();
+    }
+
     // ------------------------------------------------------------ Start flow
     private void startMode() {
+        setupGate(new Runnable() {
+            @Override public void run() { startModeInternal(); }
+        });
+    }
+
+    private void startModeInternal() {
         final int mode = Prefs.selectedMode(this);
         if (mode == Prefs.MODE_GENERAL) {
-            if (!Prefs.hasUsageAccess(this)) {
-                new AlertDialog.Builder(this)
-                        .setTitle("Usage access needed")
-                        .setMessage("General Mode needs Usage access to see which app you "
-                                + "are using, so it can close the others when they go to "
-                                + "the background. Without it, General Mode cannot detect "
-                                + "or close background apps and will do very little.\n\n"
-                                + "Settings, uninstall, calls and emergency calls are "
-                                + "never blocked either way.")
-                        .setPositiveButton("Grant Usage access",
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                Toast.makeText(MainActivity.this,
-                                        "Choose Battery Saver Shaon in the list and turn "
-                                                + "on Usage access, then start General Mode again.",
-                                        Toast.LENGTH_LONG).show();
-                                openSettings(new String[]{
-                                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                                        Settings.ACTION_SETTINGS});
-                            }
-                        })
-                        .setNegativeButton("Start anyway (limited)",
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                doStart(mode);
-                            }
-                        })
-                        .setNeutralButton("Cancel", null)
-                        .show();
-                return;
-            }
             doStart(mode);
             return;
         }
@@ -1274,38 +1723,6 @@ public class MainActivity extends Activity {
                             }
                         })
                         .setNegativeButton("Cancel", null)
-                        .show();
-                return;
-            }
-            if (!Prefs.hasUsageAccess(this)) {
-                new AlertDialog.Builder(this)
-                        .setTitle("Usage access needed")
-                        .setMessage("Selected Apps Mode needs Usage access to see which "
-                                + "app is in front, so it can close non-selected apps "
-                                + "and stop them opening. Without it, only background "
-                                + "limiting and the saver screen will work.\n\n"
-                                + "Settings, uninstall, calls and emergency calls are "
-                                + "never blocked either way.")
-                        .setPositiveButton("Grant Usage access",
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                Toast.makeText(MainActivity.this,
-                                        "Choose Battery Saver Shaon in the list and turn "
-                                                + "on Usage access, then start Selected "
-                                                + "Apps Mode again.",
-                                        Toast.LENGTH_LONG).show();
-                                openSettings(new String[]{
-                                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
-                                        Settings.ACTION_SETTINGS});
-                            }
-                        })
-                        .setNegativeButton("Start anyway (limited)",
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                doStart(mode);
-                            }
-                        })
-                        .setNeutralButton("Cancel", null)
                         .show();
                 return;
             }
@@ -1352,6 +1769,12 @@ public class MainActivity extends Activity {
 
     /** Internet is a separate choice from app choice, with the honest limitation. */
     private void askInternetThenStart(final int mode) {
+        setupGate(new Runnable() {
+            @Override public void run() { askInternetThenStartInternal(mode); }
+        });
+    }
+
+    private void askInternetThenStartInternal(final int mode) {
         new AlertDialog.Builder(this)
                 .setTitle("What about the internet?")
                 .setMessage("This is separate from which apps may run.\n\n"
