@@ -8,7 +8,7 @@ and offers the attached APK as an in-app update. Rules:
 3. Build with `./build.sh` (JDK 17 + Android SDK 34), signing with the **same**
    local `debug.keystore` as every previous release. Never commit the keystore.
 4. On GitHub: **Releases -> Draft a new release**.
-   - Tag: `vX.Y` exactly matching versionName (e.g. versionName `1.6` -> tag `v1.6`).
+   - Tag: `vX.Y` exactly matching versionName (e.g. versionName `1.7` -> tag `v1.7`).
    - Title/notes: shown (first part) in the app's update dialog.
    - Attach the APK named exactly **`BatterySaverShaon.apk`**.
    - Publish the release (not draft, not pre-release).

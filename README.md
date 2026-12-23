@@ -1,9 +1,34 @@
 # Battery Saver Shaon — Android APK (Samsung Galaxy S24 Ultra-র জন্য)
 
 চরম ব্যাটারি সেভার অ্যাপ। Play Store-এর বাইরে থেকে সরাসরি APK ইনস্টল (sideload) করার জন্য তৈরি।
-প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.6 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.7 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
 
-## v1.6-এ নতুন যা আছে
+## v1.7-এ নতুন যা আছে
+
+- **Selected Apps Mode (নতুন মোড ৭):** আপনি নিজে **২, ৩ বা ৪টি অ্যাপ** সিলেক্ট করে
+  দেবেন — শুধু ওই অ্যাপগুলোই খোলা থাকবে (সামনে ও ব্যাকগ্রাউন্ডে চলবে, ইন্টারনেট
+  চালু থাকবে, বেসিক কল সবসময় চলবে)। ওগুলো বাদে আর কোনো অ্যাপ খোলা থাকবে না:
+  বাকিগুলো ব্যাকগ্রাউন্ডে বন্ধ করে রাখা হবে এবং খুলতে গেলে সেভার স্ক্রিনে ফিরিয়ে
+  আনা হবে, যাতে ব্যাটারি বাঁচে।
+  - Home ট্যাবে বড় **“Selected Apps Mode”** কার্ড আছে (**Start Selected Apps Mode**
+    ও **Choose apps (max 4)** বোতামসহ), আর Modes ট্যাবেও মোডটি আছে।
+  - Apps ট্যাবে উপরে **“Selected Apps (max 4)”** বেছে নিয়ে অ্যাপে টিক দিন; উপরে
+    **x/4 selected** দেখাবে। ৫ম অ্যাপ টিক দিতে গেলে অ্যাপ বলবে আগে একটি অ্যাপের
+    টিক তুলতে হবে (সর্বোচ্চ ৪টি)। সার্চ ও আইকন আগের মতোই আছে।
+  - এই সিলেকশন Custom / Mode 4-এর তালিকা থেকে **আলাদা**: আগের Custom-এ ৪টির বেশি
+    অ্যাপ বেছে থাকলে সেটা নষ্ট হবে না। প্রথমবার Selected Apps-এর তালিকা আগের
+    তালিকা থেকে প্রথম ৪টি দিয়ে শুরু হতে পারে — Apps ট্যাবে নিজের মতো বদলে নিন।
+  - এই মোডে **Usage access** অনুমতি লাগবে। সেভার স্ক্রিনে সিলেক্ট করা অ্যাপগুলোর
+    বোতাম থাকবে; নোটিফিকেশনের **Stop** বা ৩ সেকেন্ড লং-প্রেসে বের হওয়া যাবে।
+    Settings, আনইনস্টলার, লঞ্চার, কীবোর্ড, ডায়ালার/টেলিকম, জরুরি কল ও System UI
+    কখনোই বন্ধ/ব্লক করা হয় না। ক্যামেরা সিলেক্ট থাকলে Gallery/media/photo-picker
+    পথ খোলা থাকে। ব্যাকগ্রাউন্ড অ্যাপ বন্ধ করা best-effort — Android কিছু
+    অ্যাপ/সার্ভিস আবার চালু করতে পারে, সিস্টেম অ্যাপ স্থিতিশীলতার জন্য বন্ধ করা হয় না।
+- বাকি সব v1.6-এর মতোই (General Mode, Custom/Tour, English ট্যাব UI, GitHub আপডেট
+  `MRShaonY/battery-saver-shaon` আগে থেকে সেট, Publisher: Muse, একই key) —
+  v1.6-এর উপর আপডেট ইনস্টল হবে, সেটিংস থেকে যাবে।
+
+## v1.6-এ যা ছিল
 
 - **GitHub আপডেট এখন নিজে থেকেই চালু:** আপডেটার রিপোজিটরি আগে থেকেই
   `MRShaonY/battery-saver-shaon` সেট করা আছে, তাই আলাদা করে কিছু লিখতে হবে না —
@@ -71,7 +96,7 @@
 - রিপোজিটরি **PUBLIC** হতে হবে। Private রিপো হলে লগইন ছাড়া ডাউনলোড হবে না,
   আর অ্যাপে কোনো GitHub token রাখা হয় না (রাখা উচিতও নয়)।
 - প্রতিটি Release-এর **tag** হতে হবে `vX.Y` আকারে এবং অ্যাপের versionName-এর
-  সঙ্গে মিলতে হবে — যেমন versionName 1.6 হলে tag হবে `v1.6`।
+  সঙ্গে মিলতে হবে — যেমন versionName 1.7 হলে tag হবে `v1.7`।
 - Release-এ APK ফাইলটি **`BatterySaverShaon.apk`** নামে attach করতে হবে।
 - APK অবশ্যই **একই signing keystore** দিয়ে সাইন করা হতে হবে, নাহলে ফোন
   আপডেট ইনস্টল করতে দেবে না। `debug.keystore` ফাইলটি কখনো GitHub-এ তুলবেন না
@@ -80,7 +105,7 @@
 - Release notes-এ যা লিখবেন, তার প্রথম অংশ আপডেট ডায়ালগে দেখাবে।
 
 **প্রকাশের ধাপ:** সোর্স কোড রিপোতে push করুন → GitHub-এ Releases → "Draft a new
-release" → tag `v1.6` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
+release" → tag `v1.7` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
 attach করুন → "Publish release"। এরপর ফোনের অ্যাপে Check for updates চাপলেই
 নতুন সংস্করণ আসবে।
 
@@ -98,7 +123,7 @@ attach করুন → "Publish release"। এরপর ফোনের অ্
 - ব্যাকগ্রাউন্ড প্রসেস সীমিত করা হয় সর্বোচ্চ প্রতি ৩ মিনিটে একবার, শুধু অনুমোদিত নয় এমন
   ব্যবহারকারীর অ্যাপের ক্ষেত্রে; Samsung/সিস্টেমের জরুরি অ্যাপে হাত দেওয়া হয় না।
 
-## মোডসমূহ (মোড ১–৪ + কাস্টম মোড + General Mode)
+## মোডসমূহ (মোড ১–৪ + কাস্টম মোড + General Mode + Selected Apps Mode)
 
 1. **মোড ১: শুধু ON — কিছুই চলবে না**
    কালো স্ক্রিনে শুধু ঘড়ি ও ব্যাটারির শতাংশ, সর্বনিম্ন উজ্জ্বলতা, সম্পূর্ণ নীরব
@@ -252,7 +277,7 @@ APK তৈরি হবে `~/workspace/your_files/battery-saver-android/Battery
 
 ## English summary
 
-**Battery Saver Shaon 1.6** — extreme battery saver APK for Samsung Galaxy S24 Ultra
+**Battery Saver Shaon 1.7** — extreme battery saver APK for Samsung Galaxy S24 Ultra
 (and other Android 8.0+ phones), sideloaded outside the Play Store.
 Package `com.muse.batterysaver`, publisher **Muse**.
 
@@ -268,7 +293,13 @@ Package `com.muse.batterysaver`, publisher **Muse**.
   and calls stay on, no black saver screen, no Do Not Disturb — use the phone
   normally. Needs Usage access. Warning: background music, navigation and downloads
   stop when you switch apps. Closing background apps is best-effort: Android may
-  restart some apps/services, and system apps are not closed, for stability.
+  restart some apps/services, and system apps are not closed, for stability;
+  (7) **Selected Apps Mode:** choose 2-4 apps to keep open (maximum 4, shown as
+  x/4 selected in the Apps tab; a 5th tick asks you to deselect one first).
+  Only those apps stay open in the foreground and background with the internet
+  on and basic calls always allowed; everything else is background-closed and
+  cannot be opened. The selection is separate from Custom / Mode 4, so an
+  older Custom selection of more than 4 apps is preserved. Needs Usage access.
 - **Safety:** Settings, uninstaller, launcher, keyboard, dialer, System UI and
   emergency calls are never blocked. Exit any time by press-and-holding the exit
   button for 3 seconds. No auto-restart after reboot; brightness, screen timeout
