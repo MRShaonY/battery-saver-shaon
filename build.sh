@@ -4,6 +4,7 @@
 # Set ANDROID_HOME to your SDK. Signing uses a LOCAL debug.keystore (git-ignored):
 # keep it private and reuse the SAME keystore for every release, or updates will
 # not install over the previous version. Never commit the keystore.
+# libs/*.jar are the Shizuku API 13.1.5 libraries (see libs/README.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -37,12 +38,14 @@ echo "== aapt2 link =="
 
 echo "== javac =="
 find src build/gen -name '*.java' > build/sources.txt
+LIBS_CP=$(ls libs/*.jar 2>/dev/null | tr '\n' ':' | sed 's/:$//')
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+  ${LIBS_CP:+-classpath "$LIBS_CP"} \
   -d build/classes @build/sources.txt
 
 echo "== d8 =="
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 --output build \
-  $(find build/classes -name '*.class')
+  $(find build/classes -name '*.class') libs/*.jar
 
 echo "== add dex =="
 cd build

@@ -1,9 +1,53 @@
 # Battery Saver Shaon — Android APK (Samsung Galaxy S24 Ultra-র জন্য)
 
 চরম ব্যাটারি সেভার অ্যাপ। Play Store-এর বাইরে থেকে সরাসরি APK ইনস্টল (sideload) করার জন্য তৈরি।
-প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.7 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.8 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
 
-## v1.7-এ নতুন যা আছে
+## v1.8-এ নতুন যা আছে — আসল Force-Close (Shizuku)
+
+**সমস্যা ছিল:** Android সাধারণ অ্যাপকে অন্য অ্যাপ জোর করে বন্ধ (force-stop) করতে
+দেয় না। আগের সংস্করণের background limit আধুনিক Android-এ প্রায় কাজই করত না,
+তাই কোনো অ্যাপই সত্যিকারে বন্ধ হচ্ছিল না।
+
+**সমাধান:** v1.8-এ **Shizuku** দিয়ে আসল force-close (`am force-stop`) যোগ করা
+হয়েছে। Shizuku ফ্রি, **root লাগবে না, PC-ও লাগবে না** — Wireless debugging দিয়ে
+ফোন থেকেই চালু করা যায়।
+
+### Shizuku সেটআপ (একবার, Samsung)
+1. অ্যাপের **Settings > Force-close engine > Install Shizuku** চেপে Shizuku ইনস্টল করুন।
+2. Developer options চালু করুন: Settings > About phone > Software information >
+   **Build number**-এ ৭ বার ট্যাপ।
+3. Settings > Developer options > **Wireless debugging** চালু করুন (Wi-Fi-তে থাকুন)।
+4. Shizuku অ্যাপ খুলুন > **Start via Wireless debugging** > Pairing। Wireless
+   debugging সেটিংসে **Pair device with pairing code** চেপে ৬ ডিজিটের কোডটা
+   Shizuku-র নোটিফিকেশনে দিন।
+5. Shizuku-তে **Start** চাপুন। তারপর এই অ্যাপে এসে
+   **Grant Shizuku permission** চেপে অনুমতি দিন।
+6. Status-এ **Ready** দেখালে General / Selected Apps / Custom / Tour মোডে
+   অন্য অ্যাপগুলো সত্যিকারে force-close হবে।
+
+মনে রাখবেন: ফোন **restart** হলে Shizuku বন্ধ হয়ে যায় — Shizuku খুলে আবার
+Start চাপতে হবে (pairing মনে থাকে)। Settings, আনইনস্টলার, লঞ্চার, কীবোর্ড,
+ডায়ালার, জরুরি কল, System UI ও Shizuku নিজে কখনোই force-close করা হয় না।
+
+### যাচাই করার উপায়
+- Home ট্যাবে **Setup checklist** আছে: Usage access, Notifications, Unrestricted
+  battery ও Shizuku — কোনটা বাকি আছে দেখা যাবে। **Usage access না থাকলে guard
+  কাজই করবে না।**
+- Settings ট্যাবে **Diagnostics**: শেষ দেখা foreground অ্যাপ, শেষ কয়টি অ্যাপ
+  force-close হয়েছে, কখন, Shizuku দিয়ে নাকি দুর্বল fallback দিয়ে — সব দেখা যাবে।
+- Shizuku না থাকলেও অ্যাপ ইনস্টল ও চলবে, কিন্তু তখন অ্যাপ খোলা আটকানো আর দুর্বল
+  background limit-ই হবে; আসল force-close-এর জন্য Shizuku লাগবেই — অ্যাপে সেটা
+  স্পষ্ট লেখা আছে।
+
+English summary: v1.8 adds real force-close via Shizuku (`am force-stop`, no
+root/PC, Wireless debugging setup in Settings > Force-close engine), a Home
+setup checklist, and Settings diagnostics. Without Shizuku the app still runs
+with the weaker fallback and says so honestly. All modes, English tabbed UI,
+GitHub updater preset `MRShaonY/battery-saver-shaon`, Publisher: Muse, same
+signing key — installs as an update over v1.7 keeping settings.
+
+## v1.7-এ যা ছিল
 
 - **Selected Apps Mode (নতুন মোড ৭):** আপনি নিজে **২, ৩ বা ৪টি অ্যাপ** সিলেক্ট করে
   দেবেন — শুধু ওই অ্যাপগুলোই খোলা থাকবে (সামনে ও ব্যাকগ্রাউন্ডে চলবে, ইন্টারনেট
@@ -96,7 +140,7 @@
 - রিপোজিটরি **PUBLIC** হতে হবে। Private রিপো হলে লগইন ছাড়া ডাউনলোড হবে না,
   আর অ্যাপে কোনো GitHub token রাখা হয় না (রাখা উচিতও নয়)।
 - প্রতিটি Release-এর **tag** হতে হবে `vX.Y` আকারে এবং অ্যাপের versionName-এর
-  সঙ্গে মিলতে হবে — যেমন versionName 1.7 হলে tag হবে `v1.7`।
+  সঙ্গে মিলতে হবে — যেমন versionName 1.8 হলে tag হবে `v1.8`।
 - Release-এ APK ফাইলটি **`BatterySaverShaon.apk`** নামে attach করতে হবে।
 - APK অবশ্যই **একই signing keystore** দিয়ে সাইন করা হতে হবে, নাহলে ফোন
   আপডেট ইনস্টল করতে দেবে না। `debug.keystore` ফাইলটি কখনো GitHub-এ তুলবেন না
@@ -105,7 +149,7 @@
 - Release notes-এ যা লিখবেন, তার প্রথম অংশ আপডেট ডায়ালগে দেখাবে।
 
 **প্রকাশের ধাপ:** সোর্স কোড রিপোতে push করুন → GitHub-এ Releases → "Draft a new
-release" → tag `v1.7` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
+release" → tag `v1.8` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
 attach করুন → "Publish release"। এরপর ফোনের অ্যাপে Check for updates চাপলেই
 নতুন সংস্করণ আসবে।
 
@@ -277,7 +321,7 @@ APK তৈরি হবে `~/workspace/your_files/battery-saver-android/Battery
 
 ## English summary
 
-**Battery Saver Shaon 1.7** — extreme battery saver APK for Samsung Galaxy S24 Ultra
+**Battery Saver Shaon 1.8** — extreme battery saver APK for Samsung Galaxy S24 Ultra
 (and other Android 8.0+ phones), sideloaded outside the Play Store.
 Package `com.muse.batterysaver`, publisher **Muse**.
 
