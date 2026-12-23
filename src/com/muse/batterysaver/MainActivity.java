@@ -82,6 +82,10 @@ public class MainActivity extends Activity {
     private LinearLayout appListLayout;
     private TextView countView;
     private TextView permissionStatusView;
+    private TextView checklistView;
+    private LinearLayout checklistCard;
+    private TextView shizukuStatusView;
+    private TextView diagnosticsView;
     private Button installPendingButton;
     private EditText repoField;
     private Button internetOnButton;
@@ -189,6 +193,17 @@ public class MainActivity extends Activity {
         }
         // Silent update check (throttled to once per 6h, online only).
         Updater.maybeAutoCheck(this);
+        ForceClose.setStatusListener(new ForceClose.StatusListener() {
+            @Override public void onShizukuStatusChanged() {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        refreshChecklist();
+                        refreshShizukuStatus();
+                        refreshDiagnostics();
+                    }
+                });
+            }
+        });
     }
 
     @Override protected void onResume() {
@@ -199,6 +214,9 @@ public class MainActivity extends Activity {
         refreshPermissionStatus();
         refreshInternetButtons();
         refreshPendingUpdateButton();
+        refreshChecklist();
+        refreshShizukuStatus();
+        refreshDiagnostics();
     }
 
     /** If a mode was left active but the service died (crash/kill), restore
@@ -355,7 +373,10 @@ public class MainActivity extends Activity {
             refreshPermissionStatus();
             refreshInternetButtons();
             refreshPendingUpdateButton();
+            refreshShizukuStatus();
+            refreshDiagnostics();
         }
+        if (tab == TAB_HOME) refreshChecklist();
     }
 
     private View buildHomeTab() {
@@ -400,6 +421,34 @@ public class MainActivity extends Activity {
                     startMode();
                 }
             }
+        });
+
+
+        // Permission / setup checklist (only nagging items are highlighted)
+        checklistCard = card(root);
+        text(checklistCard, "Setup checklist", 17, TEXT, true);
+        checklistView = text(checklistCard, "", 15, SUB, false);
+        Button fixUsage = pill(checklistCard, "Grant Usage access", CARD, TEXT);
+        fixUsage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(MainActivity.this,
+                        "Choose Battery Saver Shaon in the list and turn on Usage access.",
+                        Toast.LENGTH_LONG).show();
+                openSettings(new String[]{Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                        Settings.ACTION_SETTINGS});
+            }
+        });
+        Button fixBattery = pill(checklistCard,
+                "Allow unrestricted battery (stop Samsung killing the service)", CARD, TEXT);
+        fixBattery.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openSettingsUri(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            }
+        });
+        Button fixShizuku = pill(checklistCard,
+                "Force-close engine (Shizuku) - set up in Settings", CARD_SELECTED, ACCENT);
+        fixShizuku.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTab(TAB_SETTINGS); }
         });
 
         // Selected Apps Mode quick-start (prominent): 2-4 chosen apps stay open
@@ -492,9 +541,11 @@ public class MainActivity extends Activity {
                 + "mode / mobile data by itself. This app saves battery with a black screen, minimum "
                 + "brightness, Do Not Disturb, blocking non-allowed apps and limiting background "
                 + "processes - and never shows fake saving percentages. Settings, uninstall, launcher, "
-                + "keyboard, dialer and emergency calls are never blocked. In General Mode, "
-                + "closing background apps is best-effort: Android may restart some apps or "
-                + "services, and system apps are not closed, for stability.", 14, SUB, false);
+                + "keyboard, dialer and emergency calls are never blocked. Android does not let "
+                + "a normal app force-close other apps: for REAL force-close, set up Shizuku "
+                + "(free, no root, no PC) in Settings > Force-close engine. Without Shizuku, "
+                + "apps are only blocked from opening and weakly limited in the background. "
+                + "System apps are not closed, for stability.", 14, SUB, false);
         return page;
     }
 
@@ -677,15 +728,73 @@ public class MainActivity extends Activity {
         LinearLayout root = holder[0];
         text(root, "Settings", 24, TEXT, true);
 
+
+        // ---- Force-close engine (Shizuku) ----
+        section(root, "Force-close engine");
+        LinearLayout engine = card(root);
+        text(engine, "Why apps were not really closing: Android does not allow a "
+                + "normal app to force-close other apps. The old background limit is "
+                + "almost a no-op on modern Android. Real force-close (am force-stop) "
+                + "needs shell privileges, which Shizuku provides without root and "
+                + "without a PC. Set it up once; after a phone reboot, start Shizuku "
+                + "again.", 14, SUB, false);
+        shizukuStatusView = text(engine, "", 15, TEXT, true);
+        Button installShizuku = pill(engine, "Install Shizuku", ACCENT, Color.BLACK);
+        installShizuku.setTypeface(Typeface.DEFAULT_BOLD);
+        installShizuku.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (ForceClose.isShizukuInstalled(MainActivity.this)) {
+                    try {
+                        Intent i = getPackageManager()
+                                .getLaunchIntentForPackage(ForceClose.SHIZUKU_PKG);
+                        if (i != null) { startActivity(i); return; }
+                    } catch (Exception ignored) {}
+                }
+                openUrl("market://details?id=" + ForceClose.SHIZUKU_PKG,
+                        "https://play.google.com/store/apps/details?id="
+                                + ForceClose.SHIZUKU_PKG);
+            }
+        });
+        Button grantShizuku = pill(engine, "Grant Shizuku permission", CARD, TEXT);
+        grantShizuku.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!ForceClose.requestPermission(MainActivity.this)) {
+                    Toast.makeText(MainActivity.this,
+                            "Shizuku is not running yet. Open Shizuku and start it "
+                                    + "via Wireless debugging first (see Setup guide).",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        Button guide = pill(engine, "Setup guide (Samsung, no PC, no root)", CARD, TEXT);
+        guide.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showShizukuGuide(); }
+        });
+
+        // ---- Diagnostics ----
+        section(root, "Diagnostics");
+        LinearLayout diag = card(root);
+        text(diag, "Use this to verify the saver is really working while a mode is on.",
+                14, SUB, false);
+        diagnosticsView = text(diag, "", 14, SUB, false);
+        Button refreshDiag = pill(diag, "Refresh diagnostics", CARD, TEXT);
+        refreshDiag.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                refreshDiagnostics();
+                refreshShizukuStatus();
+                refreshChecklist();
+            }
+        });
+
         // ---- Permissions ----
         section(root, "Permissions");
         LinearLayout perm = card(root);
         text(perm, "No permission is mandatory. Anything you skip is simply left out; "
                 + "the app will not crash. Blocking other apps (the guard), Selected Apps "
                 + "Mode and General Mode "
-                + "need Usage access; without it the saver still runs (black screen, silence, "
-                + "low brightness, background limits), it just cannot detect which app is in "
-                + "front, so it cannot bring you back or close background apps.",
+                + "need Usage access; without it the guard cannot work at all: the saver "
+                + "cannot detect which app is in front, so it cannot bring you back or "
+                + "close background apps. Please grant Usage access below.",
                 14, SUB, false);
         Button dnd = pill(perm, "Do Not Disturb access (silence except calls)", CARD, TEXT);
         dnd.setOnClickListener(new View.OnClickListener() {
@@ -805,7 +914,7 @@ public class MainActivity extends Activity {
                 + "(automatically on open, at most once every 6 hours, and whenever you tap "
                 + "Check for updates). When a new version is found, tap Download & install in "
                 + "the dialog. The repository must be public; each release must attach "
-                + "BatterySaverShaon.apk with a tag like v1.7, signed with the same key.",
+                + "BatterySaverShaon.apk with a tag like v1.8, signed with the same key.",
                 14, SUB, false);
         repoField = new EditText(this);
         repoField.setHint("owner/repo (e.g. MRShaonY/battery-saver-shaon)");
@@ -935,6 +1044,141 @@ public class MainActivity extends Activity {
         return page;
     }
 
+
+    // ------------------------------------------------- Checklist / Shizuku
+    private boolean notificationsGranted() {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean batteryExempt() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) { return false; }
+    }
+
+    private void refreshChecklist() {
+        if (checklistView == null) return;
+        boolean usage = Prefs.hasUsageAccess(this);
+        boolean notif = notificationsGranted();
+        boolean batt = batteryExempt();
+        int shizuku = ForceClose.status(this);
+        StringBuilder sb = new StringBuilder();
+        sb.append(usage ? "\u2713" : "\u2717")
+          .append(" Usage access (required for the guard)")
+          .append(usage ? "" : " - NOT granted: guard cannot work!").append("\n");
+        sb.append(notif ? "\u2713" : "\u2717")
+          .append(" Notifications (Stop button while a mode is on)\n");
+        sb.append(batt ? "\u2713" : "\u2717")
+          .append(" Unrestricted battery (Samsung may kill the service otherwise)\n");
+        sb.append(shizuku == ForceClose.STATUS_READY ? "\u2713" : "\u2717")
+          .append(" Force-close engine (Shizuku): ")
+          .append(shizuku == ForceClose.STATUS_READY ? "Ready - real force-close ON"
+                  : shizuku == ForceClose.STATUS_NO_PERMISSION
+                        ? "running, permission needed"
+                  : shizuku == ForceClose.STATUS_NOT_RUNNING
+                        ? "installed, not running"
+                        : "not installed - apps cannot be force-closed");
+        checklistView.setText(sb.toString());
+        boolean allOk = usage && notif && batt && shizuku == ForceClose.STATUS_READY;
+        if (checklistCard != null) {
+            checklistCard.setBackground(rounded(allOk ? CARD : CARD_SELECTED,
+                    allOk ? STROKE : WARN, 20));
+        }
+    }
+
+    private void refreshShizukuStatus() {
+        if (shizukuStatusView == null) return;
+        shizukuStatusView.setText("Status: " + ForceClose.statusText(this));
+        shizukuStatusView.setTextColor(
+                ForceClose.isReady(this) ? ACCENT : WARN);
+    }
+
+    private String appLabel(String pkg) {
+        if (pkg == null || pkg.length() == 0) return "(none yet)";
+        try {
+            return getPackageManager().getApplicationLabel(
+                    getPackageManager().getApplicationInfo(pkg, 0)).toString()
+                    + " (" + pkg + ")";
+        } catch (Exception e) { return pkg; }
+    }
+
+    private String timeText(long at) {
+        if (at <= 0) return "never";
+        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date(at));
+    }
+
+    private void refreshDiagnostics() {
+        if (diagnosticsView == null) return;
+        StringBuilder sb = new StringBuilder();
+        String fg = Prefs.hasUsageAccess(this) ? Prefs.foregroundPackage(this) : null;
+        if (fg == null || fg.length() == 0) fg = Prefs.lastForeground(this);
+        sb.append("- Last detected foreground app: ").append(appLabel(fg))
+          .append(" at ").append(timeText(Prefs.lastForegroundAt(this))).append("\n");
+        int count = Prefs.lastForceClosedCount(this);
+        sb.append("- Last force-closed: ");
+        if (count == 0) {
+            sb.append("nothing yet - start a mode and switch apps");
+        } else {
+            sb.append(count).append(" app(s) at ")
+              .append(timeText(Prefs.lastForceClosedAt(this)))
+              .append(Prefs.lastForceClosedViaShizuku(this)
+                      ? " via Shizuku (real force-stop)"
+                      : " via weak fallback (Shizuku not ready)")
+              .append("\n  ").append(Prefs.lastForceClosed(this));
+        }
+        sb.append("\n- Usage access: ")
+          .append(Prefs.hasUsageAccess(this) ? "granted" : "NOT granted - guard cannot work");
+        sb.append("\n- Battery optimisation exemption: ")
+          .append(batteryExempt() ? "granted (unrestricted)" : "not granted");
+        sb.append("\n- Notifications: ")
+          .append(notificationsGranted() ? "granted" : "not granted");
+        sb.append("\n- Force-close engine: ").append(ForceClose.statusText(this));
+        diagnosticsView.setText(sb.toString());
+    }
+
+    private void openUrl(String primary, String fallback) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(primary)));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "Could not open the link.", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void showShizukuGuide() {
+        new AlertDialog.Builder(this)
+                .setTitle("Shizuku setup (Samsung, no PC, no root)")
+                .setMessage("Shizuku gives this app shell privileges so it can really "
+                        + "force-close other apps (am force-stop). One-time setup:\n\n"
+                        + "1. Install Shizuku (button above, free on Play Store).\n"
+                        + "2. Enable Developer options: Settings > About phone > "
+                        + "Software information > tap Build number 7 times.\n"
+                        + "3. Settings > Developer options > turn ON Wireless debugging "
+                        + "(stay on Wi-Fi).\n"
+                        + "4. Open Shizuku > Start via Wireless debugging > Pairing. "
+                        + "Tap Pair device with pairing code in Wireless debugging "
+                        + "settings and enter the 6-digit code in the Shizuku "
+                        + "notification.\n"
+                        + "5. In Shizuku tap Start. Then come back here and tap "
+                        + "Grant Shizuku permission and allow Battery Saver Shaon.\n"
+                        + "6. Status above should say Ready. Start General / Selected "
+                        + "Apps Mode and switch apps - the previous app is now really "
+                        + "force-closed (check Diagnostics).\n\n"
+                        + "Notes: Shizuku stops when the phone restarts - open Shizuku "
+                        + "and tap Start again after a reboot (pairing is remembered). "
+                        + "Settings, uninstall, launcher, keyboard, dialer, emergency "
+                        + "calls and Shizuku itself are never force-closed.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
     private void refreshPermissionStatus() {
         if (permissionStatusView == null) return;
         StringBuilder sb = new StringBuilder("Current permission status:\n");
@@ -953,7 +1197,12 @@ public class MainActivity extends Activity {
                       ? "granted" : "not granted").append("\n");
         } catch (Exception ignored) {}
         sb.append("- Usage access (guard): ")
-          .append(Prefs.hasUsageAccess(this) ? "granted" : "not granted - guard will not work");
+          .append(Prefs.hasUsageAccess(this) ? "granted" : "not granted - guard will not work")
+          .append("\n");
+        sb.append("- Notifications: ")
+          .append(notificationsGranted() ? "granted" : "not granted").append("\n");
+        sb.append("- Force-close engine (Shizuku): ")
+          .append(ForceClose.statusText(this));
         permissionStatusView.setText(sb.toString());
     }
 

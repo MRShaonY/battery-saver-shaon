@@ -204,7 +204,7 @@ public final class Prefs {
             case MODE_SELECTED:
                 return "Choose 2-4 apps to keep open. Everything else stays closed. "
                     + "Your selected apps can run in the foreground and background with "
-                    + "the internet on; basic calls always work. Other apps are closed "
+                    + "the internet on; basic calls always work. Other apps are force-closed "
                     + "in the background and cannot be opened. Needs Usage access.";
             case MODE_GENERAL:
                 return "Only the app you are using runs. When you leave an app, it is closed. "
@@ -261,6 +261,7 @@ public final class Prefs {
             }
         } catch (Exception ignored) {}
         s.add("com.samsung.android.honeyboard");
+        s.add(ForceClose.SHIZUKU_PKG); // never close the force-close engine itself
         neverBlockCache = s;
         return s;
     }
@@ -466,6 +467,48 @@ public final class Prefs {
             return false; // unknown -> never touch
         }
         return true;
+    }
+
+    // ---- Diagnostics (shown in Settings so the user can verify) ----
+    public static void recordForeground(Context c, String pkg) {
+        if (pkg == null) return;
+        String prev = sp(c).getString("diag_foreground", "");
+        if (!pkg.equals(prev)) {
+            sp(c).edit().putString("diag_foreground", pkg)
+                    .putLong("diag_foreground_at", System.currentTimeMillis()).apply();
+        }
+    }
+    public static String lastForeground(Context c) {
+        return sp(c).getString("diag_foreground", "");
+    }
+    public static long lastForegroundAt(Context c) {
+        return sp(c).getLong("diag_foreground_at", 0L);
+    }
+    public static void recordForceClosed(Context c, java.util.List<String> pkgs,
+                                         boolean viaShizuku) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : pkgs) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(pkg);
+            if (sb.length() > 400) { sb.append(" ..."); break; }
+        }
+        sp(c).edit().putString("diag_closed", sb.toString())
+                .putLong("diag_closed_at", System.currentTimeMillis())
+                .putBoolean("diag_closed_shizuku", viaShizuku)
+                .putInt("diag_closed_count", pkgs.size()).apply();
+    }
+    public static String lastForceClosed(Context c) {
+        return sp(c).getString("diag_closed", "");
+    }
+    public static long lastForceClosedAt(Context c) {
+        return sp(c).getLong("diag_closed_at", 0L);
+    }
+    public static boolean lastForceClosedViaShizuku(Context c) {
+        return sp(c).getBoolean("diag_closed_shizuku", false);
+    }
+    public static int lastForceClosedCount(Context c) {
+        return sp(c).getInt("diag_closed_count", 0);
     }
 
     public static boolean isServiceRunning(Context c) {

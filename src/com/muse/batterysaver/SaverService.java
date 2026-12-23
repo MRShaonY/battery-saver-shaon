@@ -88,7 +88,16 @@ public class SaverService extends Service {
                     generalModeTick();
                 } else if (Prefs.hasUsageAccess(SaverService.this)) {
                     String pkg = Prefs.foregroundPackage(SaverService.this);
-                    if (mode == Prefs.MODE_SELECTED) selectedModeTick(pkg);
+                    if (pkg != null) Prefs.recordForeground(SaverService.this, pkg);
+                    if (mode == Prefs.MODE_SELECTED) {
+                        selectedModeTick(pkg);
+                    } else if (System.currentTimeMillis() - lastGeneralSweepAt
+                            >= GENERAL_SWEEP_INTERVAL_MS) {
+                        // Custom / Tour / Mode 4 / call modes: force-close
+                        // non-allowed apps about once a minute while active.
+                        lastGeneralSweepAt = System.currentTimeMillis();
+                        limitBackgroundProcesses(mode);
+                    }
                     if (pkg != null
                             && !Prefs.isForegroundAllowed(SaverService.this, mode, pkg)) {
                         long now = System.currentTimeMillis();
@@ -251,11 +260,13 @@ public class SaverService extends Service {
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
                 .setContentTitle("Battery Saver Shaon is on")
-                .setContentText(mode == Prefs.MODE_GENERAL
+                .setContentText((ForceClose.isReady(this)
+                        ? "Force-close ON (Shizuku). " : "Force-close needs Shizuku setup. ")
+                        + (mode == Prefs.MODE_GENERAL
                         ? "General Mode: only the app you use runs - tap Stop to turn off"
                         : mode == Prefs.MODE_SELECTED
                         ? "Selected Apps Mode: only your chosen apps stay open - tap Stop to turn off"
-                        : Prefs.modeName(mode) + " - tap Stop to turn off")
+                        : Prefs.modeName(mode) + " - tap Stop to turn off"))
                 .setContentIntent(openPi)
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -273,6 +284,7 @@ public class SaverService extends Service {
         if (!Prefs.hasUsageAccess(this)) return; // prompted in UI; limited without it
         String pkg = Prefs.foregroundPackage(this);
         if (pkg == null) return;
+        Prefs.recordForeground(this, pkg);
         long now = System.currentTimeMillis();
         if (!pkg.equals(lastForegroundPkg)) {
             String previous = lastForegroundPkg;
@@ -292,22 +304,22 @@ public class SaverService extends Service {
     private void killGeneral(String pkg, String foregroundPkg) {
         try {
             if (!Prefs.isKillableGeneral(this, pkg, foregroundPkg)) return;
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (am != null) am.killBackgroundProcesses(pkg);
+            java.util.List<String> one = new ArrayList<String>();
+            one.add(pkg);
+            ForceClose.closeApps(this, one);
         } catch (Exception ignored) {}
     }
 
     private void sweepGeneral(String foregroundPkg, long now) {
         lastGeneralSweepAt = now;
         try {
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (am == null) return;
+            java.util.List<String> toClose = new ArrayList<String>();
             for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
                 if (Prefs.isKillableGeneral(this, ai.packageName, foregroundPkg)) {
-                    try { am.killBackgroundProcesses(ai.packageName); }
-                    catch (Exception ignored) {}
+                    toClose.add(ai.packageName);
                 }
             }
+            ForceClose.closeApps(this, toClose);
         } catch (Exception ignored) {}
     }
 
@@ -321,10 +333,9 @@ public class SaverService extends Service {
             String previous = lastForegroundPkg;
             lastForegroundPkg = pkg;
             if (previous != null && Prefs.isKillableSelected(this, previous)) {
-                try {
-                    ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                    if (am != null) am.killBackgroundProcesses(previous);
-                } catch (Exception ignored) {}
+                java.util.List<String> one = new ArrayList<String>();
+                one.add(previous);
+                ForceClose.closeApps(this, one);
             }
             if (now - lastGeneralSweepAt >= GENERAL_SWITCH_SWEEP_MIN_GAP_MS) {
                 sweepSelected(now);
@@ -337,31 +348,29 @@ public class SaverService extends Service {
     private void sweepSelected(long now) {
         lastGeneralSweepAt = now;
         try {
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (am == null) return;
+            java.util.List<String> toClose = new ArrayList<String>();
             for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
                 if (Prefs.isKillableSelected(this, ai.packageName)) {
-                    try { am.killBackgroundProcesses(ai.packageName); }
-                    catch (Exception ignored) {}
+                    toClose.add(ai.packageName);
                 }
             }
+            ForceClose.closeApps(this, toClose);
         } catch (Exception ignored) {}
     }
 
+    /** Force-close every non-allowed app for this mode. With Shizuku ready
+     *  this is a real `am force-stop`; without it, the weak Android
+     *  fallback is used and the UI says force-close needs Shizuku. */
     private void limitBackgroundProcesses(int mode) {
         try {
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            PackageManager pm = getPackageManager();
-            if (am == null) return;
-            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
-            for (ApplicationInfo ai : apps) {
+            java.util.List<String> toClose = new ArrayList<String>();
+            for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
                 boolean killable = mode == Prefs.MODE_SELECTED
                         ? Prefs.isKillableSelected(this, ai.packageName)
                         : Prefs.isKillable(this, mode, ai.packageName);
-                if (killable) {
-                    try { am.killBackgroundProcesses(ai.packageName); } catch (Exception ignored) {}
-                }
+                if (killable) toClose.add(ai.packageName);
             }
+            ForceClose.closeApps(this, toClose);
         } catch (Exception ignored) {}
     }
 
