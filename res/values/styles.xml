@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorAccent">#34D382</item>
+        <item name="android:textColorPrimary">#F2F7F3</item>
+        <item name="android:textColorSecondary">#B9C8BD</item>
+    </style>
+    <style name="SaverTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorAccent">#34D382</item>
+        <item name="android:textColorPrimary">#E8F5EC</item>
+    </style>
+</resources>
