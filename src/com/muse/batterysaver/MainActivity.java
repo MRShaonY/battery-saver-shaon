@@ -98,6 +98,11 @@ public class MainActivity extends Activity {
     private boolean wizardActive = false;
     private int wizardStep = 0;
     private final boolean[] wizardSkipped = new boolean[SETUP_STEPS];
+    // v1.11: Android "restricted settings" grey out Usage access (and can
+    // affect DND / write settings) for sideloaded apps until the user taps
+    // App info > overflow (top right) > Allow restricted settings.
+    private final boolean[] wizardAttempted = new boolean[SETUP_STEPS];
+    private boolean wizardReturnedUngranted = false;
     private AlertDialog wizardDialog;
     private boolean batteryWarnAcknowledged = false;
     private TextView shizukuStatusView;
@@ -901,6 +906,18 @@ public class MainActivity extends Activity {
         wizard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openSetupWizard(-1); }
         });
+        text(perm, "If a toggle is greyed out and says \"Controlled by restricted "
+                + "setting\" (or \"App was denied access\"), Android is blocking "
+                + "this sideloaded app. Fix it once: tap Open App info below, "
+                + "then the overflow menu (three dots, top right) > Allow "
+                + "restricted settings > Allow. Then come back and turn on "
+                + "Usage access (same fix if Do Not Disturb / Modify system "
+                + "settings are greyed out).", 14, WARN, false);
+        Button appInfo = pill(perm,
+                "Open App info (Allow restricted settings)", CARD, TEXT);
+        appInfo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAppInfoSettings(); }
+        });
         Button notif = pill(perm, "Notifications (Stop button while a mode is on)", CARD, TEXT);
         notif.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { launchStepAction(STEP_NOTIFICATIONS); }
@@ -922,8 +939,10 @@ public class MainActivity extends Activity {
         usage.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Toast.makeText(MainActivity.this,
-                        "Choose Battery Saver Shaon in the list and turn on Usage access. "
-                                + "Settings and uninstall are never blocked.",
+                        "Choose Battery Saver Shaon and turn on Usage access. "
+                                + "If the toggle is greyed (restricted setting), use "
+                                + "Open App info > three dots > Allow restricted "
+                                + "settings first. Settings/uninstall never blocked.",
                         Toast.LENGTH_LONG).show();
                 openUsageAccessSettings();
             }
@@ -1438,15 +1457,19 @@ public class MainActivity extends Activity {
         if (isFinishing() || wizardActive) return;
         int seenVersion = Prefs.sp(this).getInt("setup_wizard_version", 0);
         boolean anyMissing = setupDoneCount() < SETUP_STEPS;
-        if (essentialMissing() || (anyMissing && seenVersion < 10)) {
-            Prefs.sp(this).edit().putInt("setup_wizard_version", 10).apply();
+        if (essentialMissing() || (anyMissing && seenVersion < 11)) {
+            Prefs.sp(this).edit().putInt("setup_wizard_version", 11).apply();
             openSetupWizard(-1);
         }
     }
 
     /** Open the wizard at {@code startStep}, or the first missing step if -1. */
     private void openSetupWizard(int startStep) {
-        for (int i = 0; i < SETUP_STEPS; i++) wizardSkipped[i] = false;
+        for (int i = 0; i < SETUP_STEPS; i++) {
+            wizardSkipped[i] = false;
+            wizardAttempted[i] = false;
+        }
+        wizardReturnedUngranted = false;
         int step = startStep >= 0 && !stepGranted(startStep)
                 ? startStep : nextMissingStep(0);
         if (step < 0) {
@@ -1475,10 +1498,13 @@ public class MainActivity extends Activity {
         if (!wizardActive) return;
         refreshChecklist();
         if (!stepGranted(wizardStep)) {
-            // Still missing (maybe Shizuku status changed): refresh the step.
+            // Returned from a system screen still ungranted: say so plainly
+            // and show the restricted-settings fix instead of looping.
+            if (wizardAttempted[wizardStep]) wizardReturnedUngranted = true;
             showWizardStep();
             return;
         }
+        wizardReturnedUngranted = false;
         int next = nextMissingStep(wizardStep + 1);
         if (next < 0) {
             int done = setupDoneCount();
@@ -1528,10 +1554,30 @@ public class MainActivity extends Activity {
         text(root, list.toString(), 15, SUB, false);
         text(root, stepName(step), 20, TEXT, true);
         text(root, stepWhy(step), 15, SUB, false);
+        if (wizardReturnedUngranted) {
+            text(root, "Still not granted. If the toggle was greyed out or you "
+                    + "saw \"App was denied access\" / \"Controlled by restricted "
+                    + "setting\", Android is blocking this sideloaded app - do "
+                    + "the App info step below first, then try again.",
+                    15, DANGER, true);
+        }
         if (step == STEP_USAGE) {
-            text(root, "On the next screen choose Battery Saver Shaon in the list "
-                    + "and turn on Usage access, then come back - setup continues "
+            text(root, "1) Tap Open Usage access settings, choose Battery Saver "
+                    + "Shaon and turn on Usage access.\n"
+                    + "2) If the toggle is GREYED OUT / \"Controlled by "
+                    + "restricted setting\" / \"App was denied access\": tap "
+                    + "Open App info below, then the overflow menu (three dots, "
+                    + "top right) > Allow restricted settings > Allow.\n"
+                    + "3) Come back here and tap Open Usage access settings "
+                    + "again - the toggle will now work. Setup then continues "
                     + "automatically.", 14, WARN, false);
+        } else if (step == STEP_DND || step == STEP_WRITE) {
+            text(root, "Tap the button, tap Allow on the system screen, then come "
+                    + "back - setup continues automatically. If this toggle is "
+                    + "greyed out / \"Controlled by restricted setting\", first "
+                    + "tap Open App info below > overflow menu (three dots, top "
+                    + "right) > Allow restricted settings > Allow, then retry.",
+                    14, WARN, false);
         } else if (step == STEP_SHIZUKU) {
             text(root, "Status: " + ForceClose.statusText(this), 15, WARN, true);
             text(root, "Install Shizuku, start it via Wireless debugging (guide "
@@ -1548,6 +1594,22 @@ public class MainActivity extends Activity {
         primary.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { launchStepAction(step); }
         });
+        if (step == STEP_USAGE || step == STEP_DND || step == STEP_WRITE) {
+            Button appInfo = pill(root,
+                    "Open App info (Allow restricted settings)", CARD, TEXT);
+            appInfo.setTypeface(Typeface.DEFAULT_BOLD);
+            appInfo.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    wizardAttempted[step] = true;
+                    wizardReturnedUngranted = false;
+                    Toast.makeText(MainActivity.this,
+                            "Tap the three dots (top right) > Allow restricted "
+                                    + "settings > Allow, then come back.",
+                            Toast.LENGTH_LONG).show();
+                    openAppInfoSettings();
+                }
+            });
+        }
         if (step == STEP_SHIZUKU) {
             Button guide = pill(root, "Shizuku setup guide (Samsung, no PC)",
                     CARD, TEXT);
@@ -1575,6 +1637,7 @@ public class MainActivity extends Activity {
         skip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 wizardSkipped[step] = true;
+                wizardReturnedUngranted = false;
                 int next = nextMissingStep(step + 1);
                 if (next < 0) {
                     // Reuse the completion path.
@@ -1636,9 +1699,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** App info screen, where Allow restricted settings lives in the
+     *  overflow (three dots, top right) menu. */
+    private void openAppInfoSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            openSettings(new String[]{Settings.ACTION_APPLICATION_SETTINGS,
+                    Settings.ACTION_SETTINGS});
+        }
+    }
+
     private void openUsageAccessSettings() {
         Toast.makeText(this,
-                "Choose Battery Saver Shaon in the list and turn on Usage access.",
+                "Choose Battery Saver Shaon and turn on Usage access. If greyed "
+                        + "out (restricted setting): App info > three dots > "
+                        + "Allow restricted settings, then retry.",
                 Toast.LENGTH_LONG).show();
         // Package-specific variant first (some phones open our row directly),
         // then the plain list, then Settings.
@@ -1653,6 +1732,10 @@ public class MainActivity extends Activity {
     }
 
     private void launchStepAction(int step) {
+        if (step >= 0 && step < SETUP_STEPS) {
+            wizardAttempted[step] = true;
+            wizardReturnedUngranted = false;
+        }
         switch (step) {
             case STEP_NOTIFICATIONS: {
                 if (Build.VERSION.SDK_INT >= 33 && !notificationsGranted()) {
@@ -1734,8 +1817,11 @@ public class MainActivity extends Activity {
                     .setMessage("Without Usage access the saver cannot see which "
                             + "app is in front, so it cannot block or close "
                             + "non-allowed apps - the mode would not really work. "
-                            + "Grant it in the guided setup (one tap on the "
-                            + "system screen), then start the mode again.\n\n"
+                            + "Grant it in the guided setup, then start the mode "
+                            + "again. If the Usage access toggle is greyed out "
+                            + "(\"restricted setting\"), the setup shows the fix: "
+                            + "App info > three dots (top right) > Allow "
+                            + "restricted settings.\n\n"
                             + "Settings, uninstall, calls and emergency calls are "
                             + "never blocked either way.")
                     .setPositiveButton("Open setup",
