@@ -1,7 +1,42 @@
 # Battery Saver Shaon — Android APK (Samsung Galaxy S24 Ultra-র জন্য)
 
 চরম ব্যাটারি সেভার অ্যাপ। Play Store-এর বাইরে থেকে সরাসরি APK ইনস্টল (sideload) করার জন্য তৈরি।
-প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.10 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.11 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+
+## v1.11-এ নতুন — "Restricted setting" ধূসর টগলের সমাধান
+
+**সমস্যা ছিল:** Usage data access স্ক্রিনে **Allow permission** টগলটা ধূসর
+(greyed out) দেখাচ্ছিল, নিচে লেখা **"Controlled by restricted setting"**, আর
+চাপ দিলে **"App was denied access"** ডায়ালগ আসছিল। কারণ: Play Store-এর বাইরে
+থেকে ইনস্টল (sideload) করা অ্যাপের জন্য Android কিছু বিশেষ পারমিশন প্রথমে
+**restricted** করে রাখে — সরাসরি চালু করা যায় না।
+
+**সমাধান (Samsung, একবারই করতে হবে):**
+1. অ্যাপের setup wizard-এর Usage access ধাপে **Open App info** বোতাম চাপুন
+   (অথবা ফোনের Settings > Apps > Battery Saver Shaon-এ যান)।
+2. App info স্ক্রিনের **উপরে ডানদিকের তিনটি ডট (⋮)** মেনু চাপুন।
+3. **Allow restricted settings** চেপে **Allow** করুন (PIN/প্যাটার্ন চাইতে পারে)।
+4. অ্যাপে ফিরে **Open Usage access settings** চেপে এবার টগলটা চালু করুন —
+   এখন আর ধূসর থাকবে না। Setup নিজে নিজে পরের ধাপে যাবে।
+
+v1.11-এ wizard-এর Usage access ধাপেই এই নির্দেশনা পরিষ্কার করে লেখা আছে,
+**Open App info** বোতামও পাশেই আছে। পারমিশন না দিয়ে ফিরে এলে অ্যাপ সেটা
+বুঝে "Still not granted" বলে এই সমাধানটাই আবার দেখাবে — নীরবে ঘুরপাক খাবে না।
+Do Not Disturb / Modify system settings টগল ধূসর হলেও একই সমাধান, ওই
+ধাপগুলোতেও নোট ও Open App info বোতাম আছে। Settings ট্যাবের Permissions
+অংশেও একই নোট ও বোতাম যোগ হয়েছে।
+
+English summary: v1.11 fixes Android "restricted settings" blocking Usage
+access for this sideloaded app (greyed toggle, "Controlled by restricted
+setting" / "App was denied access"). The wizard's Usage access step now
+explains the one-time fix up front and adds an **Open App info** button:
+App info > overflow menu (three dots, top right) > **Allow restricted
+settings** > Allow, then return and turn on Usage access. Returning without
+granting shows a prominent "Still not granted" warning with the same fix
+instead of silently looping. The same note + App info button appear on the
+Do Not Disturb / Modify system settings steps and in Settings > Permissions.
+Everything else unchanged; installs as an update over v1.10 keeping settings,
+Publisher: Muse, same signing key.
 
 ## v1.10-এ নতুন — Home স্ক্রিনেই Version ও Update বোতাম
 
@@ -368,7 +403,7 @@ APK তৈরি হবে `~/workspace/your_files/battery-saver-android/Battery
 
 ## English summary
 
-**Battery Saver Shaon 1.9** — extreme battery saver APK for Samsung Galaxy S24 Ultra
+**Battery Saver Shaon 1.11** — extreme battery saver APK for Samsung Galaxy S24 Ultra
 (and other Android 8.0+ phones), sideloaded outside the Play Store.
 Package `com.muse.batterysaver`, publisher **Muse**.
 
@@ -399,6 +434,11 @@ Package `com.muse.batterysaver`, publisher **Muse**.
   (Notifications, Usage access, battery exemption, DND, write settings,
   install unknown apps, Shizuku) with x/7 progress on Home; modes refuse to
   start without Usage access instead of running a broken guard.
+- **Restricted settings fix (v1.11):** if the Usage access toggle is greyed
+  out ("Controlled by restricted setting" / "App was denied access"), open
+  App info > three dots (top right) > Allow restricted settings > Allow, then
+  turn on Usage access. The setup wizard explains this and has an
+  Open App info button.
 - **Guard:** Usage access (no Accessibility/SMS/notification-listener, so Play
   Protect does not hard-block installation).
 - **In-app updates via GitHub Releases:** the repository is preset to
