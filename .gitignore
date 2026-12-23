@@ -1,0 +1,18 @@
+# Signing key - NEVER commit. Losing it breaks update installs; leaking it lets
+# anyone sign "updates" for this app.
+*.keystore
+*.jks
+debug.keystore
+
+# Build outputs
+build/
+*.apk
+*.idsig
+*.dex
+*.class
+
+# Local / editor
+.DS_Store
+.idea/
+*.iml
+local.properties
