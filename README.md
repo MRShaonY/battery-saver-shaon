@@ -1,9 +1,43 @@
 # Battery Saver Shaon — Android APK (Samsung Galaxy S24 Ultra-র জন্য)
 
 চরম ব্যাটারি সেভার অ্যাপ। Play Store-এর বাইরে থেকে সরাসরি APK ইনস্টল (sideload) করার জন্য তৈরি।
-প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.8 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
+প্যাকেজ: `com.muse.batterysaver` · সংস্করণ: 1.9 · Publisher: Muse · Android 8.0 (API 26) বা তার উপরে চলবে।
 
-## v1.8-এ নতুন যা আছে — আসল Force-Close (Shizuku)
+## v1.9-এ নতুন — Guided Setup (পারমিশন ঠিকমতো চাওয়া)
+
+**সমস্যা ছিল:** ইনস্টলের সময় অ্যাপ পারমিশন চায়নি, তাই Usage access, Do Not
+Disturb, Modify system settings, Ignore battery optimisation — সবই
+"not granted" থেকে গিয়েছিল, আর guard কাজ করছিল না। সত্যি কথা হলো, Android
+এই বিশেষ পারমিশনগুলো ইনস্টলের সময় বা চুপিচুপি (silently) দেওয়ার অনুমতি দেয়
+না — প্রতিটা সিস্টেম স্ক্রিনে নিজে **Allow** চাপতে হয়। v1.9-এ অ্যাপ নিজেই
+ধাপে ধাপে চাইবে:
+
+- প্রথমবার খুললে (ইনস্টল/আপডেটের পর) এবং জরুরি পারমিশন বাকি থাকলে
+  **"Setup required"** স্ক্রিন আসবে — ৭টি ধাপ, প্রতিটায় কেন লাগবে এক লাইনে
+  বলা আছে, একটা বড় বোতাম সরাসরি ঠিক সিস্টেম স্ক্রিনে নিয়ে যাবে। Allow করে
+  ফিরে এলেই টিক (✓) পড়বে আর নিজে নিজে পরের ধাপে যাবে।
+- ধাপের ক্রম: 1) Notifications, 2) Usage access, 3) Ignore battery
+  optimisation, 4) Do Not Disturb access, 5) Modify system settings,
+  6) Install unknown apps (আপডেটের জন্য), 7) Shizuku force-close।
+- জরুরি (essential): Notifications, Usage access, Ignore battery optimisation।
+  বাকিগুলো ঐচ্ছিক — **Skip for now** করা যাবে, পরে Home-এর **Continue setup**
+  বোতাম থেকে শেষ করা যাবে। Home-এ সবসময় **x/7 done** অগ্রগতি দেখা যাবে।
+- **Usage access ছাড়া কোনো মোডই চালু হবে না** — অ্যাপ "Usage access is
+  required" বলে সরাসরি setup-এর ওই ধাপে নিয়ে যাবে। Battery optimisation
+  চালু থাকলে সতর্ক করবে (Samsung সার্ভিস মেরে ফেলতে পারে)।
+
+English summary: v1.9 adds a guided 7-step setup wizard. Android cannot grant
+these special accesses at install time or silently, so on first launch/update
+and whenever essential permissions (Notifications, Usage access, battery
+optimisation exemption) are missing, the app walks you through each system
+screen in order, ticks steps off on return and auto-advances. Optional steps
+(DND, write settings, install unknown apps, Shizuku) can be skipped and
+finished later from Home > Continue setup (x/7 progress). Starting any mode
+without Usage access is blocked with a dialog straight into setup; battery
+optimisation still on triggers a warning. Installs as an update over v1.8
+keeping settings; Publisher: Muse, same signing key.
+
+## v1.8-এ যা ছিল — আসল Force-Close (Shizuku)
 
 **সমস্যা ছিল:** Android সাধারণ অ্যাপকে অন্য অ্যাপ জোর করে বন্ধ (force-stop) করতে
 দেয় না। আগের সংস্করণের background limit আধুনিক Android-এ প্রায় কাজই করত না,
@@ -140,7 +174,7 @@ signing key — installs as an update over v1.7 keeping settings.
 - রিপোজিটরি **PUBLIC** হতে হবে। Private রিপো হলে লগইন ছাড়া ডাউনলোড হবে না,
   আর অ্যাপে কোনো GitHub token রাখা হয় না (রাখা উচিতও নয়)।
 - প্রতিটি Release-এর **tag** হতে হবে `vX.Y` আকারে এবং অ্যাপের versionName-এর
-  সঙ্গে মিলতে হবে — যেমন versionName 1.8 হলে tag হবে `v1.8`।
+  সঙ্গে মিলতে হবে — যেমন versionName 1.9 হলে tag হবে `v1.9`।
 - Release-এ APK ফাইলটি **`BatterySaverShaon.apk`** নামে attach করতে হবে।
 - APK অবশ্যই **একই signing keystore** দিয়ে সাইন করা হতে হবে, নাহলে ফোন
   আপডেট ইনস্টল করতে দেবে না। `debug.keystore` ফাইলটি কখনো GitHub-এ তুলবেন না
@@ -149,7 +183,7 @@ signing key — installs as an update over v1.7 keeping settings.
 - Release notes-এ যা লিখবেন, তার প্রথম অংশ আপডেট ডায়ালগে দেখাবে।
 
 **প্রকাশের ধাপ:** সোর্স কোড রিপোতে push করুন → GitHub-এ Releases → "Draft a new
-release" → tag `v1.8` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
+release" → tag `v1.9` (নতুন) → শিরোনাম ও notes লিখুন → `BatterySaverShaon.apk`
 attach করুন → "Publish release"। এরপর ফোনের অ্যাপে Check for updates চাপলেই
 নতুন সংস্করণ আসবে।
 
@@ -321,7 +355,7 @@ APK তৈরি হবে `~/workspace/your_files/battery-saver-android/Battery
 
 ## English summary
 
-**Battery Saver Shaon 1.8** — extreme battery saver APK for Samsung Galaxy S24 Ultra
+**Battery Saver Shaon 1.9** — extreme battery saver APK for Samsung Galaxy S24 Ultra
 (and other Android 8.0+ phones), sideloaded outside the Play Store.
 Package `com.muse.batterysaver`, publisher **Muse**.
 
@@ -348,6 +382,10 @@ Package `com.muse.batterysaver`, publisher **Muse**.
   emergency calls are never blocked. Exit any time by press-and-holding the exit
   button for 3 seconds. No auto-restart after reboot; brightness, screen timeout
   and Do Not Disturb are restored on exit. Device Owner suspension is off by default.
+- **Guided setup (v1.9):** 7-step permission wizard on first launch/update
+  (Notifications, Usage access, battery exemption, DND, write settings,
+  install unknown apps, Shizuku) with x/7 progress on Home; modes refuse to
+  start without Usage access instead of running a broken guard.
 - **Guard:** Usage access (no Accessibility/SMS/notification-listener, so Play
   Protect does not hard-block installation).
 - **In-app updates via GitHub Releases:** the repository is preset to
