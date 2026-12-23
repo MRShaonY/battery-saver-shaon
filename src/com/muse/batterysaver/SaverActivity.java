@@ -153,7 +153,8 @@ public class SaverActivity extends Activity {
         text(root, Prefs.modeName(mode), 19, Color.rgb(240, 248, 242), true);
         text(root, modeHint(mode), 15, SUB, false);
 
-        if (mode == Prefs.MODE_CALLS_IN_OUT || mode == Prefs.MODE_CUSTOM) {
+        if (mode == Prefs.MODE_CALLS_IN_OUT || mode == Prefs.MODE_CUSTOM
+                || mode == Prefs.MODE_SELECTED) {
             Button dial = pill(root, "Call (open dialer)", CARD, Color.WHITE);
             dial.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -167,9 +168,11 @@ public class SaverActivity extends Activity {
         }
 
         if (Prefs.whitelistApplies(mode)) {
-            Set<String> white = Prefs.whitelist(this);
+            Set<String> white = Prefs.allowedApps(this, mode);
             if (white.isEmpty()) {
-                text(root, "No apps chosen yet. Exit and pick apps in the Apps tab.",
+                text(root, mode == Prefs.MODE_SELECTED
+                        ? "No apps selected yet. Exit and choose 2-4 apps in the Apps tab."
+                        : "No apps chosen yet. Exit and pick apps in the Apps tab.",
                         15, WARN, false);
             }
             // Allowed apps as pill buttons; Camera first and prominent (Tour).
@@ -286,6 +289,9 @@ public class SaverActivity extends Activity {
                 return "Only calls in and out will work.";
             case Prefs.MODE_INTERNET_WHITELIST:
                 return "Internet is on; only your chosen apps will run.";
+            case Prefs.MODE_SELECTED:
+                return "Only your selected apps stay open; everything else is closed. "
+                        + "Internet and basic calls stay on.";
             case Prefs.MODE_CUSTOM: {
                 String preset = Prefs.presetName(this);
                 return (preset.length() > 0 ? preset + " - " : "")

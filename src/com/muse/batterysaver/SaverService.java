@@ -30,6 +30,8 @@ import java.util.Set;
  *  - Foreground guard via UsageStatsManager polling (~1.8s, screen-on only).
  *    (Replaces the old guard, which Play Protect hard-blocks on sideload.)
  *  - Background-process limiting at most every 3 minutes (stability/battery).
+ *  - Selected Apps Mode (7): only the selected 1-4 apps stay open;
+ *    others are background-closed and bounced from the foreground.
  *  - General Mode (6): no saver screen; only the app currently in use runs.
  *    When an app goes to the background it is closed; internet/calls stay on.
  *  - Optional Device-Owner suspension only if user explicitly enabled it.
@@ -86,6 +88,7 @@ public class SaverService extends Service {
                     generalModeTick();
                 } else if (Prefs.hasUsageAccess(SaverService.this)) {
                     String pkg = Prefs.foregroundPackage(SaverService.this);
+                    if (mode == Prefs.MODE_SELECTED) selectedModeTick(pkg);
                     if (pkg != null
                             && !Prefs.isForegroundAllowed(SaverService.this, mode, pkg)) {
                         long now = System.currentTimeMillis();
@@ -250,6 +253,8 @@ public class SaverService extends Service {
                 .setContentTitle("Battery Saver Shaon is on")
                 .setContentText(mode == Prefs.MODE_GENERAL
                         ? "General Mode: only the app you use runs - tap Stop to turn off"
+                        : mode == Prefs.MODE_SELECTED
+                        ? "Selected Apps Mode: only your chosen apps stay open - tap Stop to turn off"
                         : Prefs.modeName(mode) + " - tap Stop to turn off")
                 .setContentIntent(openPi)
                 .setOngoing(true)
@@ -306,6 +311,43 @@ public class SaverService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** Selected Apps Mode tick: when the foreground app changes, close the
+     *  previous app at once if it is not selected; sweep all non-selected
+     *  user apps on switch (throttled) and every ~60s. Selected apps keep
+     *  running in foreground and background; calls/internet stay on. */
+    private void selectedModeTick(String pkg) {
+        long now = System.currentTimeMillis();
+        if (pkg != null && !pkg.equals(lastForegroundPkg)) {
+            String previous = lastForegroundPkg;
+            lastForegroundPkg = pkg;
+            if (previous != null && Prefs.isKillableSelected(this, previous)) {
+                try {
+                    ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                    if (am != null) am.killBackgroundProcesses(previous);
+                } catch (Exception ignored) {}
+            }
+            if (now - lastGeneralSweepAt >= GENERAL_SWITCH_SWEEP_MIN_GAP_MS) {
+                sweepSelected(now);
+            }
+        } else if (now - lastGeneralSweepAt >= GENERAL_SWEEP_INTERVAL_MS) {
+            sweepSelected(now);
+        }
+    }
+
+    private void sweepSelected(long now) {
+        lastGeneralSweepAt = now;
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return;
+            for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
+                if (Prefs.isKillableSelected(this, ai.packageName)) {
+                    try { am.killBackgroundProcesses(ai.packageName); }
+                    catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void limitBackgroundProcesses(int mode) {
         try {
             ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
@@ -313,7 +355,10 @@ public class SaverService extends Service {
             if (am == null) return;
             List<ApplicationInfo> apps = pm.getInstalledApplications(0);
             for (ApplicationInfo ai : apps) {
-                if (Prefs.isKillable(this, mode, ai.packageName)) {
+                boolean killable = mode == Prefs.MODE_SELECTED
+                        ? Prefs.isKillableSelected(this, ai.packageName)
+                        : Prefs.isKillable(this, mode, ai.packageName);
+                if (killable) {
                     try { am.killBackgroundProcesses(ai.packageName); } catch (Exception ignored) {}
                 }
             }

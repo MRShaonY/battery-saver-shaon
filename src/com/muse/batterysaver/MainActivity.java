@@ -46,7 +46,8 @@ import java.util.Set;
 
 /**
  * Main screen (English): premium AMOLED-dark design with bottom navigation.
- * Tabs: Home (battery, status, Start/Stop, Tour, General), Modes (1-6),
+ * Tabs: Home (battery, status, Start/Stop, Selected Apps, Tour, General),
+ * Modes (1-7),
  * Apps (picker + presets), Settings (permissions, internet choice,
  * Device Owner, GitHub updates, About). No single long scrolling page;
  * only the app list itself scrolls.
@@ -86,6 +87,12 @@ public class MainActivity extends Activity {
     private Button internetOnButton;
     private Button internetOffButton;
     private boolean applyingPreset = false;
+    // Apps tab edits one of two selections: Selected Apps Mode (max 4) or
+    // the Custom / Mode 4 whitelist (unlimited, older choices preserved).
+    private boolean editingSelectedApps = true;
+    private final Set<String> selectedApps = new HashSet<String>();
+    private Button targetSelectedButton;
+    private Button targetCustomButton;
     private final List<LinearLayout> modeCards = new ArrayList<LinearLayout>();
     private final List<TextView> modeDots = new ArrayList<TextView>();
 
@@ -172,6 +179,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         whitelist.addAll(Prefs.whitelist(this));
+        selectedApps.addAll(Prefs.selectedApps(this));
         buildUi();
         checkStaleState();
         if (Build.VERSION.SDK_INT >= 33
@@ -227,6 +235,9 @@ public class MainActivity extends Activity {
             String extra = "";
             if (mode == Prefs.MODE_GENERAL) {
                 extra = " - only the app you use runs; internet & calls on";
+            } else if (mode == Prefs.MODE_SELECTED) {
+                extra = " - " + selectedApps.size() + "/" + Prefs.MAX_SELECTED_APPS
+                        + " apps stay open; internet & calls on";
             } else if (mode == Prefs.MODE_CUSTOM) {
                 extra = (Prefs.presetName(this).length() > 0
                         ? " [" + Prefs.presetName(this) + "]" : "")
@@ -240,7 +251,8 @@ public class MainActivity extends Activity {
             homeModeView.setText("Selected: " + Prefs.modeName(Prefs.selectedMode(this)));
         }
         if (homeAppsView != null) {
-            homeAppsView.setText("Allowed apps: " + whitelist.size()
+            homeAppsView.setText("Selected Apps: " + selectedApps.size() + "/"
+                    + Prefs.MAX_SELECTED_APPS + "  -  Custom allowed apps: " + whitelist.size()
                     + (Prefs.presetName(this).length() > 0
                             ? "  -  Preset: " + Prefs.presetName(this) : ""));
         }
@@ -261,6 +273,7 @@ public class MainActivity extends Activity {
             case Prefs.MODE_INTERNET_WHITELIST: return "\u25CE";
             case Prefs.MODE_CUSTOM: return "\u2726";
             case Prefs.MODE_GENERAL: return "\u25D0";
+            case Prefs.MODE_SELECTED: return "\u2713";
             default: return "\u25CF";
         }
     }
@@ -389,6 +402,43 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Selected Apps Mode quick-start (prominent): 2-4 chosen apps stay open
+        LinearLayout selectedCard = card(root);
+        selectedCard.setBackground(rounded(CARD_SELECTED, ACCENT, 20));
+        text(selectedCard, "Your chosen apps only", 14, ACCENT, true);
+        text(selectedCard, "Selected Apps Mode", 20, TEXT, true);
+        text(selectedCard, "Choose 2-4 apps to keep open. Everything else stays closed. "
+                + "Your selected apps run in the foreground and background with the internet "
+                + "on, and basic calls always work. Pick the apps in the Apps tab "
+                + "(maximum 4). Needs Usage access.", 15, SUB, false);
+        Button selectedStart = pill(selectedCard, "Start Selected Apps Mode", ACCENT, Color.BLACK);
+        selectedStart.setTextSize(17);
+        selectedStart.setTypeface(Typeface.DEFAULT_BOLD);
+        selectedStart.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setSelectedMode(MainActivity.this, Prefs.MODE_SELECTED);
+                refreshModeCards();
+                if (selectedApps.isEmpty()) {
+                    editingSelectedApps = true;
+                    refreshSelectionTarget();
+                    showTab(TAB_APPS);
+                    Toast.makeText(MainActivity.this,
+                            "Choose 2-4 apps to keep open, then start Selected Apps Mode.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                startMode();
+            }
+        });
+        Button chooseApps = pill(selectedCard, "Choose apps (max 4)", CARD, TEXT);
+        chooseApps.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editingSelectedApps = true;
+                refreshSelectionTarget();
+                showTab(TAB_APPS);
+            }
+        });
+
         // Tour quick-start (2 taps: this, then internet choice)
         LinearLayout tourCard = card(root);
         tourCard.setBackground(rounded(CARD_SELECTED, ACCENT, 20));
@@ -454,10 +504,11 @@ public class MainActivity extends Activity {
         LinearLayout root = holder[0];
         text(root, "Choose a mode", 24, TEXT, true);
         text(root, "Tap a mode to select it, then start it here or from Home. "
-                + "Custom and Mode 4 use your allowed apps from the Apps tab. "
-                + "General Mode needs no app selection - whichever app you open is the one that runs.",
-                14, SUB, false);
-        for (int m = 1; m <= 6; m++) {
+                + "Selected Apps Mode keeps your chosen 2-4 apps open and closes "
+                + "everything else. Custom and Mode 4 use your allowed apps from the "
+                + "Apps tab. General Mode needs no app selection - whichever app you "
+                + "open is the one that runs.", 14, SUB, false);
+        for (int m = 1; m <= 7; m++) {
             final int mode = m;
             LinearLayout c = card(root);
             c.setClickable(true);
@@ -509,10 +560,36 @@ public class MainActivity extends Activity {
         root.setPadding(dp(18), dp(22), dp(18), dp(12));
 
         text(root, "Allowed apps", 24, TEXT, true);
-        text(root, "In Custom mode and Mode 4, only ticked apps can open and run in the "
-                + "background - for example only WhatsApp, not Facebook, or only the Camera "
-                + "on a tour. Calls, Settings, uninstall, keyboard and emergency calls are "
-                + "always allowed; no tick needed.", 14, SUB, false);
+        text(root, "Selected Apps Mode: choose 2-4 apps to keep open (maximum 4); "
+                + "everything else stays closed. Custom / Mode 4 keep their own separate "
+                + "allowed-apps list, so an older Custom selection of more than 4 apps is "
+                + "not changed. Calls, Settings, uninstall, keyboard and emergency calls "
+                + "are always allowed; no tick needed.", 14, SUB, false);
+        LinearLayout targetRow = new LinearLayout(this);
+        targetRow.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(targetRow);
+        targetSelectedButton = pill(targetRow, "Selected Apps (max 4)", CARD, TEXT);
+        LinearLayout.LayoutParams tp1 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tp1.setMargins(dp(4), dp(5), dp(4), dp(5));
+        targetSelectedButton.setLayoutParams(tp1);
+        targetSelectedButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editingSelectedApps = true;
+                refreshSelectionTarget();
+            }
+        });
+        targetCustomButton = pill(targetRow, "Custom / Mode 4", CARD, TEXT);
+        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tp2.setMargins(dp(4), dp(5), dp(4), dp(5));
+        targetCustomButton.setLayoutParams(tp2);
+        targetCustomButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editingSelectedApps = false;
+                refreshSelectionTarget();
+            }
+        });
 
         LinearLayout presetRow1 = new LinearLayout(this);
         presetRow1.setOrientation(LinearLayout.HORIZONTAL);
@@ -604,7 +681,8 @@ public class MainActivity extends Activity {
         section(root, "Permissions");
         LinearLayout perm = card(root);
         text(perm, "No permission is mandatory. Anything you skip is simply left out; "
-                + "the app will not crash. Blocking other apps (the guard) and General Mode "
+                + "the app will not crash. Blocking other apps (the guard), Selected Apps "
+                + "Mode and General Mode "
                 + "need Usage access; without it the saver still runs (black screen, silence, "
                 + "low brightness, background limits), it just cannot detect which app is in "
                 + "front, so it cannot bring you back or close background apps.",
@@ -622,7 +700,7 @@ public class MainActivity extends Activity {
                 openSettingsUri(Settings.ACTION_MANAGE_WRITE_SETTINGS);
             }
         });
-        Button usage = pill(perm, "Usage access (guard + General Mode)", CARD, TEXT);
+        Button usage = pill(perm, "Usage access (guard + Selected / General Mode)", CARD, TEXT);
         usage.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Toast.makeText(MainActivity.this,
@@ -727,7 +805,7 @@ public class MainActivity extends Activity {
                 + "(automatically on open, at most once every 6 hours, and whenever you tap "
                 + "Check for updates). When a new version is found, tap Download & install in "
                 + "the dialog. The repository must be public; each release must attach "
-                + "BatterySaverShaon.apk with a tag like v1.6, signed with the same key.",
+                + "BatterySaverShaon.apk with a tag like v1.7, signed with the same key.",
                 14, SUB, false);
         repoField = new EditText(this);
         repoField.setHint("owner/repo (e.g. MRShaonY/battery-saver-shaon)");
@@ -932,6 +1010,59 @@ public class MainActivity extends Activity {
             doStart(mode);
             return;
         }
+        if (mode == Prefs.MODE_SELECTED) {
+            if (selectedApps.isEmpty()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Choose your apps first")
+                        .setMessage("Selected Apps Mode keeps 2-4 chosen apps open and "
+                                + "closes everything else. Choose at least 1 app "
+                                + "(2-4 recommended) in the Apps tab.")
+                        .setPositiveButton("Choose apps", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                editingSelectedApps = true;
+                                refreshSelectionTarget();
+                                showTab(TAB_APPS);
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                return;
+            }
+            if (!Prefs.hasUsageAccess(this)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Usage access needed")
+                        .setMessage("Selected Apps Mode needs Usage access to see which "
+                                + "app is in front, so it can close non-selected apps "
+                                + "and stop them opening. Without it, only background "
+                                + "limiting and the saver screen will work.\n\n"
+                                + "Settings, uninstall, calls and emergency calls are "
+                                + "never blocked either way.")
+                        .setPositiveButton("Grant Usage access",
+                                new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                Toast.makeText(MainActivity.this,
+                                        "Choose Battery Saver Shaon in the list and turn "
+                                                + "on Usage access, then start Selected "
+                                                + "Apps Mode again.",
+                                        Toast.LENGTH_LONG).show();
+                                openSettings(new String[]{
+                                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                                        Settings.ACTION_SETTINGS});
+                            }
+                        })
+                        .setNegativeButton("Start anyway (limited)",
+                                new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                doStart(mode);
+                            }
+                        })
+                        .setNeutralButton("Cancel", null)
+                        .show();
+                return;
+            }
+            doStart(mode);
+            return;
+        }
         if (mode == Prefs.MODE_CUSTOM) {
             if (whitelist.isEmpty()) {
                 new AlertDialog.Builder(this)
@@ -1002,7 +1133,9 @@ public class MainActivity extends Activity {
     }
 
     private void doStart(int mode) {
-        if (mode == Prefs.MODE_INTERNET_WHITELIST) Prefs.setInternetOn(this, true);
+        if (mode == Prefs.MODE_INTERNET_WHITELIST || mode == Prefs.MODE_SELECTED) {
+            Prefs.setInternetOn(this, true); // internet stays on in Selected Apps Mode
+        }
         if (mode == Prefs.MODE_GENERAL) {
             // Normal use: internet and calls stay on, no black saver screen.
             Prefs.setInternetOn(this, true);
@@ -1018,6 +1151,7 @@ public class MainActivity extends Activity {
             return;
         }
         Prefs.setWhitelist(this, whitelist);
+        Prefs.setSelectedApps(this, selectedApps);
         SaverService.start(this, mode);
         startActivity(new Intent(this, SaverActivity.class));
         updateStatus();
@@ -1032,30 +1166,61 @@ public class MainActivity extends Activity {
     /** Apply a preset: ticks exactly its installed apps (absent ones ignored),
      *  selects Custom mode. With no packages, keeps current ticks (custom). */
     private void applyPreset(String presetName, String... pkgs) {
+        // Presets belong to Custom mode; they never touch the separate
+        // Selected Apps (max 4) selection.
+        editingSelectedApps = false;
         applyingPreset = true;
         try {
             if (pkgs != null && pkgs.length > 0) {
                 whitelist.clear();
                 for (String pkg : pkgs) if (isInstalled(pkg)) whitelist.add(pkg);
-                for (AppEntry e : appEntries) {
-                    if (e.check != null) e.check.setChecked(whitelist.contains(e.pkg));
-                }
                 Prefs.setWhitelist(this, whitelist);
             }
             Prefs.setPresetName(this, presetName);
             Prefs.setSelectedMode(this, Prefs.MODE_CUSTOM);
             refreshModeCards();
-            updateCount();
         } finally {
             applyingPreset = false;
         }
+        refreshSelectionTarget();
+    }
+
+    /** Show which selection the Apps tab is editing and sync the ticks. */
+    private void refreshSelectionTarget() {
+        if (targetSelectedButton != null) {
+            targetSelectedButton.setBackground(rounded(
+                    editingSelectedApps ? CARD_SELECTED : CARD,
+                    editingSelectedApps ? ACCENT : STROKE, 999));
+            targetSelectedButton.setTextColor(editingSelectedApps ? ACCENT : TEXT);
+        }
+        if (targetCustomButton != null) {
+            targetCustomButton.setBackground(rounded(
+                    !editingSelectedApps ? CARD_SELECTED : CARD,
+                    !editingSelectedApps ? ACCENT : STROKE, 999));
+            targetCustomButton.setTextColor(!editingSelectedApps ? ACCENT : TEXT);
+        }
+        applyingPreset = true;
+        try {
+            Set<String> active = editingSelectedApps ? selectedApps : whitelist;
+            for (AppEntry e : appEntries) {
+                if (e.check != null) e.check.setChecked(active.contains(e.pkg));
+            }
+        } finally {
+            applyingPreset = false;
+        }
+        updateCount();
     }
 
     private void updateCount() {
         if (countView != null) {
-            countView.setText("Allowed apps: " + whitelist.size()
-                    + (Prefs.presetName(this).length() > 0
-                            ? "  -  Preset: " + Prefs.presetName(this) : ""));
+            if (editingSelectedApps) {
+                countView.setText(selectedApps.size() + "/" + Prefs.MAX_SELECTED_APPS
+                        + " selected - these apps stay open, everything else stays closed");
+            } else {
+                countView.setText("Allowed apps: " + whitelist.size()
+                        + (Prefs.presetName(this).length() > 0
+                                ? "  -  Preset: " + Prefs.presetName(this) : ""));
+            }
         }
         updateStatus();
     }
@@ -1136,13 +1301,37 @@ public class MainActivity extends Activity {
                             text(col, e.label, 16, TEXT, false);
                             text(col, e.pkg, 12, SUB, false);
                             final CheckBox cb = new CheckBox(MainActivity.this);
-                            cb.setChecked(whitelist.contains(e.pkg));
+                            cb.setChecked((editingSelectedApps ? selectedApps : whitelist)
+                                    .contains(e.pkg));
                             cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                                 @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
-                                    if (checked) whitelist.add(e.pkg);
-                                    else whitelist.remove(e.pkg);
-                                    Prefs.setWhitelist(MainActivity.this, whitelist);
-                                    if (!applyingPreset) {
+                                    if (applyingPreset) return;
+                                    if (editingSelectedApps) {
+                                        if (checked) {
+                                            if (!selectedApps.contains(e.pkg)
+                                                    && selectedApps.size()
+                                                            >= Prefs.MAX_SELECTED_APPS) {
+                                                // Revert the tick: maximum 4 apps.
+                                                applyingPreset = true;
+                                                b.setChecked(false);
+                                                applyingPreset = false;
+                                                Toast.makeText(MainActivity.this,
+                                                        "Maximum 4 apps can stay open. "
+                                                                + "Deselect one app first, "
+                                                                + "then choose another.",
+                                                        Toast.LENGTH_LONG).show();
+                                                updateCount();
+                                                return;
+                                            }
+                                            selectedApps.add(e.pkg);
+                                        } else {
+                                            selectedApps.remove(e.pkg);
+                                        }
+                                        Prefs.setSelectedApps(MainActivity.this, selectedApps);
+                                    } else {
+                                        if (checked) whitelist.add(e.pkg);
+                                        else whitelist.remove(e.pkg);
+                                        Prefs.setWhitelist(MainActivity.this, whitelist);
                                         Prefs.setPresetName(MainActivity.this, "Custom choice");
                                     }
                                     updateCount();
@@ -1159,7 +1348,7 @@ public class MainActivity extends Activity {
                             appEntries.add(e);
                             appListLayout.addView(row);
                         }
-                        updateCount();
+                        refreshSelectionTarget();
                     }
                 });
             }

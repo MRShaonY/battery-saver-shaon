@@ -62,7 +62,7 @@ public final class Updater {
             String v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
             if (v != null && v.length() > 0) return v;
         } catch (Exception ignored) {}
-        return "1.6";
+        return "1.7";
     }
 
     /** Compare dotted versions; returns >0 if a is newer than b. */
@@ -126,7 +126,7 @@ public final class Updater {
                             + "above in the form owner/repo (for example MRShaonY/battery-saver-shaon), "
                             + "tap Save, then tap Check for updates again.\n\n"
                             + "The repository must be public, and each release must attach "
-                            + "BatterySaverShaon.apk with a tag like v1.6.")
+                            + "BatterySaverShaon.apk with a tag like v1.7.")
                     .setPositiveButton("OK", null)
                     .show();
             return;
@@ -174,7 +174,7 @@ public final class Updater {
                             if (activity.isFinishing()) return;
                             if (tag.length() == 0) {
                                 if (manual) errorDialog(activity,
-                                        "The latest release has no version tag (expected a tag like v1.6).");
+                                        "The latest release has no version tag (expected a tag like v1.7).");
                                 return;
                             }
                             if (compareVersions(tag, current) <= 0) {
